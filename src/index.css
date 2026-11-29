@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bmkg-blue: #0057B8;
+  --color-bmkg-blue-hover: #1677C8;
+  --color-bmkg-sky: #EAF4FF;
+  --color-bmkg-surface: #F5FAFF;
+  --color-bmkg-navy: #12304A;
+  --color-bmkg-canvas: #F5F7FA;
+  --color-bmkg-border: #E2E8F0;
+  --color-bmkg-ink: #1E293B;
+  --color-bmkg-muted: #64748B;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #F5F7FA;
+    color: #1E293B;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Pola awan sangat samar khas atmosfer aerologi untuk area konten */
+.bg-cloud-subtle {
+  background-color: #F5F7FA;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='260' viewBox='0 0 420 260'%3E%3Cg fill='none' stroke='%230057B8' stroke-opacity='0.035' stroke-width='1.5'%3E%3Cpath d='M58 92c-12 0-22-9-22-21s9-21 21-21c3-14 16-24 31-24 18 0 32 14 33 31 10 2 18 11 18 22 0 12-10 22-22 22H58z'/%3E%3Cpath d='M265 186c-14 0-25-10-25-23s11-23 24-23c4-16 18-28 36-28 20 0 36 16 37 35 12 2 21 12 21 24 0 14-11 25-25 25H265z'/%3E%3Cpath d='M162 232c-9 0-16-7-16-15s7-15 16-15c2-11 12-19 23-19 13 0 24 10 25 23 8 2 14 8 14 16 0 9-7 16-16 16h-46z'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 420px 260px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+  }
+  .print-only-container {
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

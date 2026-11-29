@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Informasi Monitoring dan Data Mining Pengamatan Aerologi",
+  "description": "Aplikasi monitoring pengamatan aerologi (RASON dan PIBAL) serta analisis Data Mining K-Means untuk Stasiun Meteorologi Kelas II Minangkabau Padang Pariaman.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
