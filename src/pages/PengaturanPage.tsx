@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, RotateCcw, Save, UserCircle2 } from 'lucide-react';
+import {
+  FileSignature,
+  KeyRound,
+  RotateCcw,
+  Save,
+  UserCircle2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/src/components/ui/card';
@@ -21,7 +27,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { activityService } from '@/src/services/activityService';
 import { settingsService } from '@/src/services/settingsService';
 import { userService } from '@/src/services/userService';
-import { StationSettings } from '@/src/types/aerologi';
+import { SignatoryPair, StationSettings } from '@/src/types/aerologi';
 
 export function PengaturanPage() {
   const { user, isAdmin } = useAuth();
@@ -29,7 +35,6 @@ export function PengaturanPage() {
   const [form, setForm] = useState<StationSettings | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
-  // Ganti password simulasi
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -92,11 +97,11 @@ export function PengaturanPage() {
         role: user.role,
         modul: 'Pengaturan',
         aksi: 'Simpan Pengaturan',
-        detail: `Konfigurasi stasiun & parameter default (IQR=${form.ambang_iqr}, K=${form.default_k}) diperbarui.`,
+        detail: `Konfigurasi stasiun, kop laporan, penandatangan, & parameter (IQR=${form.ambang_iqr}, K=${form.default_k}) diperbarui.`,
         status: 'Success',
       });
     }
-    toast.success('Pengaturan stasiun berhasil disimpan.');
+    toast.success('Pengaturan stasiun & penandatangan berhasil disimpan.');
   };
 
   const handleResetDemo = async () => {
@@ -110,11 +115,26 @@ export function PengaturanPage() {
         role: user.role,
         modul: 'Pengaturan',
         aksi: 'Reset Data Demo',
-        detail: 'Seluruh data demo localStorage dikembalikan ke kondisi awal.',
+        detail: 'Seluruh data demo localStorage (Sep–Nov 2026) dikembalikan ke kondisi awal.',
         status: 'Warning',
       });
     }
     toast.success('Seluruh data demo telah dikembalikan ke kondisi awal.');
+  };
+
+  const updateSignatory = (
+    target: 'ttd_rason' | 'ttd_pibal' | 'ttd_gabungan',
+    field: keyof SignatoryPair,
+    value: string
+  ) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      [target]: {
+        ...form[target],
+        [field]: value,
+      },
+    });
   };
 
   if (loading || !form) {
@@ -128,11 +148,11 @@ export function PengaturanPage() {
           Pengaturan &amp; Profil Pengguna
         </h1>
         <p className="text-sm text-[#64748B]">
-          Informasi akun aktif, simulasi ubah kata sandi, serta konfigurasi stasiun dan pemulihan data demo
+          Informasi akun aktif, kop surat &amp; 3 penandatangan laporan, parameter analisis, serta pemulihan data demo
         </p>
       </div>
 
-      {/* Profil & Ganti Password (untuk ADMIN & TEKNISI) */}
+      {/* Profil & Ganti Password */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -212,22 +232,58 @@ export function PengaturanPage() {
         </Card>
       </div>
 
-      {/* Konfigurasi Stasiun & Reset Demo (Khusus ADMIN) */}
+      {/* Konfigurasi Stasiun, Kop Laporan & Penandatangan (ADMIN) */}
       {isAdmin && (
         <>
-          <Card>
-            <CardHeader>
-              <SectionTitle title="IDENTITAS STASIUN & PARAMETER ANALISIS (ADMIN)" />
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSave} className="space-y-4">
+          <form onSubmit={handleSave} className="space-y-6">
+            <Card>
+              <CardHeader>
+                <SectionTitle title="IDENTITAS KOP STASIUN & PARAMETER ANALISIS (ADMIN)" />
+              </CardHeader>
+              <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Nama Instansi (Kop)</Label>
+                    <Input
+                      value={form.nama_instansi}
+                      onChange={(e) =>
+                        setForm({ ...form, nama_instansi: e.target.value })
+                      }
+                    />
+                  </div>
                   <div className="space-y-1.5">
                     <Label>Nama Stasiun</Label>
                     <Input
                       value={form.nama_stasiun}
                       onChange={(e) =>
                         setForm({ ...form, nama_stasiun: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label>Alamat Stasiun</Label>
+                    <Input
+                      value={form.alamat_stasiun}
+                      onChange={(e) =>
+                        setForm({ ...form, alamat_stasiun: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Telepon / Fax</Label>
+                    <Input
+                      value={form.telepon_fax}
+                      onChange={(e) =>
+                        setForm({ ...form, telepon_fax: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Email Stasiun</Label>
+                    <Input
+                      value={form.email_stasiun}
+                      onChange={(e) =>
+                        setForm({ ...form, email_stasiun: e.target.value })
                       }
                     />
                   </div>
@@ -239,15 +295,6 @@ export function PengaturanPage() {
                         setForm({ ...form, kode_wmo: e.target.value })
                       }
                       className="font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Lokasi Stasiun</Label>
-                    <Input
-                      value={form.lokasi}
-                      onChange={(e) =>
-                        setForm({ ...form, lokasi: e.target.value })
-                      }
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -290,27 +337,131 @@ export function PengaturanPage() {
                     />
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Pengaturan 3 Pasang Penandatangan Laporan */}
+            <Card>
+              <CardHeader>
+                <SectionTitle
+                  title="PENANDATANGAN LAPORAN (3 PASANG)"
+                  infoText="Ditampilkan pada pratinjau cetak, PDF, dan Excel Laporan RASON, Laporan PIBAL, serta Laporan Gabungan."
+                />
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {(
+                  [
+                    { key: 'ttd_rason', title: '1. Penandatangan Laporan RASON' },
+                    { key: 'ttd_pibal', title: '2. Penandatangan Laporan PIBAL' },
+                    {
+                      key: 'ttd_gabungan',
+                      title: '3. Penandatangan Laporan Gabungan PIBAL & RASON',
+                    },
+                  ] as const
+                ).map((item) => {
+                  const pair = form[item.key];
+                  return (
+                    <div
+                      key={item.key}
+                      className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF]/60 p-4 space-y-3"
+                    >
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#0057B8] flex items-center gap-1.5">
+                        <FileSignature className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-white p-3">
+                          <p className="text-[11px] font-bold text-[#64748B]">
+                            Penandatangan Kiri (Menyetujui)
+                          </p>
+                          <div className="space-y-1">
+                            <Label>Jabatan</Label>
+                            <Input
+                              value={pair.kiri_jabatan}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kiri_jabatan', e.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>Nama (Demo)</Label>
+                            <Input
+                              value={pair.kiri_nama}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kiri_nama', e.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>NIP (Demo)</Label>
+                            <Input
+                              value={pair.kiri_nip}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kiri_nip', e.target.value)
+                              }
+                              className="font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-white p-3">
+                          <p className="text-[11px] font-bold text-[#64748B]">
+                            Penandatangan Kanan
+                          </p>
+                          <div className="space-y-1">
+                            <Label>Jabatan</Label>
+                            <Input
+                              value={pair.kanan_jabatan}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kanan_jabatan', e.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>Nama (Demo)</Label>
+                            <Input
+                              value={pair.kanan_nama}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kanan_nama', e.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>NIP (Demo)</Label>
+                            <Input
+                              value={pair.kanan_nip}
+                              onChange={(e) =>
+                                updateSignatory(item.key, 'kanan_nip', e.target.value)
+                              }
+                              className="font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
 
                 <div className="flex justify-end pt-2">
                   <Button type="submit">
                     <Save className="h-4 w-4" />
-                    <span>Simpan Pengaturan Stasiun</span>
+                    <span>Simpan Pengaturan &amp; Penandatangan</span>
                   </Button>
                 </div>
-              </form>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          </form>
 
           <Card>
             <CardHeader>
               <SectionTitle
                 title="PEMULIHAN DATA DEMO (LOCALSTORAGE)"
-                infoText="Mengembalikan data RASON, PIBAL, Pengguna, Riwayat, dan Mining ke kondisi awal 60 hari."
+                infoText="Mengembalikan data RASON, PIBAL (Sep–Nov 2026), Pengguna, Riwayat, dan Mining ke kondisi awal."
               />
             </CardHeader>
             <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <p className="text-xs text-[#64748B]">
-                Gunakan tombol ini apabila Anda ingin mengatur ulang seluruh perubahan uji coba di browser kembali ke data dummy awal.
+                Gunakan tombol ini apabila Anda ingin mengatur ulang seluruh perubahan uji coba di browser kembali ke dataset demo Sep–Nov 2026.
               </p>
               <Button
                 variant="destructive"
@@ -329,7 +480,7 @@ export function PengaturanPage() {
           <DialogHeader>
             <DialogTitle>Reset Seluruh Data Demo?</DialogTitle>
             <DialogDescription>
-              Semua penambahan, pengeditan, atau penghapusan data di localStorage akan dikembalikan ke data awal 60 hari.
+              Semua penambahan, pengeditan, atau penghapusan data di localStorage akan dikembalikan ke data awal periode 1 September – 30 November 2026.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

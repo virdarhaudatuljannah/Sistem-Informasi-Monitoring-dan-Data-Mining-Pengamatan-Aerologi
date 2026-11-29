@@ -21,6 +21,7 @@ import {
   CHART_CATEGORIES,
   chartRegistry,
   ChartCategory,
+  GrafikJamFilter,
   HISTOGRAM_VARIABLES,
   SCATTER_VARIABLES,
 } from '@/src/config/chartRegistry';
@@ -69,7 +70,6 @@ export function GrafikPage() {
     miningService.getWorkspace()
   );
 
-  // Tentukan pilihan awal dari query ?chart= atau localStorage atau default 'rason-per-hari'
   const [selectedId, setSelectedId] = useState<string>(() => {
     const fromQuery = searchParams.get('chart');
     if (fromQuery && chartRegistry.some((c) => c.id === fromQuery)) {
@@ -86,16 +86,15 @@ export function GrafikPage() {
     return 'rason-per-hari';
   });
 
-  // State Filter
   const todayUtc = getTodayUtcDateString();
   const [startDate, setStartDate] = useState<string>(() =>
-    shiftUtcDate(todayUtc, -59)
+    shiftUtcDate(todayUtc, -89)
   );
   const [endDate, setEndDate] = useState<string>(todayUtc);
   const [activePreset, setActivePreset] = useState<
-    '7' | '30' | '60' | 'month' | 'custom'
-  >('60');
-  const [jamUtc, setJamUtc] = useState<'ALL' | '00 UTC' | '12 UTC'>('ALL');
+    '7' | '30' | '90' | 'month' | 'custom'
+  >('90');
+  const [jamUtc, setJamUtc] = useState<GrafikJamFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ObservationStatus>(
     'ALL'
   );
@@ -106,11 +105,9 @@ export function GrafikPage() {
     () => miningService.getWorkspace().clustering?.k ?? 3
   );
 
-  // Interaktivitas grafik
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
   const [showTable, setShowTable] = useState(false);
 
-  // Muat data dari service yang ada
   useEffect(() => {
     const load = async () => {
       setInitialLoading(true);
@@ -130,7 +127,6 @@ export function GrafikPage() {
     load();
   }, []);
 
-  // Sinkronkan apabila URL ?chart= berubah dari halaman Data Mining
   useEffect(() => {
     const q = searchParams.get('chart');
     if (q && q !== selectedId && chartRegistry.some((c) => c.id === q)) {
@@ -140,8 +136,7 @@ export function GrafikPage() {
   }, [searchParams]);
 
   const activeConfig = useMemo(
-    () =>
-      chartRegistry.find((c) => c.id === selectedId) ?? chartRegistry[0],
+    () => chartRegistry.find((c) => c.id === selectedId) ?? chartRegistry[0],
     [selectedId]
   );
 
@@ -149,6 +144,7 @@ export function GrafikPage() {
     if (id === selectedId) return;
     setChartSwitching(true);
     setSelectedId(id);
+    setJamUtc('ALL');
     setHiddenSeries({});
     try {
       localStorage.setItem(STORAGE_KEYS.LAST_CHART, id);
@@ -161,7 +157,7 @@ export function GrafikPage() {
     }, 180);
   };
 
-  const applyPeriodPreset = (preset: '7' | '30' | '60' | 'month') => {
+  const applyPeriodPreset = (preset: '7' | '30' | '90' | 'month') => {
     setActivePreset(preset);
     if (preset === '7') {
       setStartDate(shiftUtcDate(todayUtc, -6));
@@ -169,8 +165,8 @@ export function GrafikPage() {
     } else if (preset === '30') {
       setStartDate(shiftUtcDate(todayUtc, -29));
       setEndDate(todayUtc);
-    } else if (preset === '60') {
-      setStartDate(shiftUtcDate(todayUtc, -59));
+    } else if (preset === '90') {
+      setStartDate(shiftUtcDate(todayUtc, -89));
       setEndDate(todayUtc);
     } else {
       setStartDate(`${todayUtc.slice(0, 7)}-01`);
@@ -179,9 +175,9 @@ export function GrafikPage() {
   };
 
   const handleResetFilters = () => {
-    setStartDate(shiftUtcDate(todayUtc, -59));
+    setStartDate(shiftUtcDate(todayUtc, -89));
     setEndDate(todayUtc);
-    setActivePreset('60');
+    setActivePreset('90');
     setJamUtc('ALL');
     setStatusFilter('ALL');
     setVariable('bk');
@@ -226,6 +222,21 @@ export function GrafikPage() {
     kCluster,
   ]);
 
+  const jamOptions = useMemo(() => {
+    if (activeConfig.kategori === 'Pengamatan PIBAL') {
+      return [
+        { value: 'ALL', label: 'Semua Jam (06 & 18 UTC)' },
+        { value: '06', label: '06 UTC' },
+        { value: '18', label: '18 UTC' },
+      ];
+    }
+    return [
+      { value: 'ALL', label: 'Semua Jam (00 & 12 UTC)' },
+      { value: '00', label: '00 UTC' },
+      { value: '12', label: '12 UTC' },
+    ];
+  }, [activeConfig.kategori]);
+
   const logChartAction = async (methodLabel: string) => {
     if (!user) return;
     await activityService.log({
@@ -252,10 +263,7 @@ export function GrafikPage() {
       toast.error('Gagal merender grafik ke PNG.');
       return;
     }
-    triggerPngDownload(
-      captured.dataUrl,
-      `${activeConfig.id}_${todayUtc}.png`
-    );
+    triggerPngDownload(captured.dataUrl, `${activeConfig.id}_${todayUtc}.png`);
     await logChartAction('Unduh PNG');
     toast.success(`Grafik "${activeConfig.nama}" berhasil diunduh (PNG).`);
   };
@@ -271,7 +279,7 @@ export function GrafikPage() {
       subtitle: activeConfig.deskripsi,
       metaLines: [
         `Kategori: ${activeConfig.kategori}`,
-        `Periode (UTC): ${formatUtcDateIndo(startDate, true)} s/d ${formatUtcDateIndo(endDate, true)} · Jam: ${jamUtc === 'ALL' ? 'Semua' : jamUtc}`,
+        `Periode (UTC): ${formatUtcDateIndo(startDate, true)} s/d ${formatUtcDateIndo(endDate, true)} · Jam: ${jamUtc === 'ALL' ? 'Semua' : `${jamUtc} UTC`}`,
       ],
       chartImageDataUrl: captured?.dataUrl,
       chartAspectRatio: captured?.aspectRatio,
@@ -314,7 +322,6 @@ export function GrafikPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header Judul Halaman */}
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#12304A]">
@@ -329,7 +336,7 @@ export function GrafikPage() {
         </div>
       </div>
 
-      {/* MOBILE SELECTOR (Dropdown + Horizontal Scroll Chips) */}
+      {/* MOBILE SELECTOR */}
       <div className="no-print md:hidden space-y-3">
         <div className="space-y-1.5">
           <Label htmlFor="mobile-chart-select">Pilih Jenis Grafik</Label>
@@ -376,9 +383,7 @@ export function GrafikPage() {
         </div>
       </div>
 
-      {/* LAYOUT DUA BAGIAN (Desktop: Kiri Panel Pilihan, Kanan Area Grafik; Tablet: Ringkas) */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* PANEL PILIHAN GRAFIK (Desktop & Tablet) */}
         <aside className="no-print hidden md:block md:col-span-4 lg:col-span-4 xl:col-span-3">
           <Card>
             <CardContent className="p-4 space-y-4 max-h-[calc(100vh-170px)] overflow-y-auto">
@@ -417,9 +422,7 @@ export function GrafikPage() {
           </Card>
         </aside>
 
-        {/* AREA KANAN: FILTER + TAMPILAN GRAFIK + TABEL DATA */}
         <div className="md:col-span-8 lg:col-span-8 xl:col-span-9 space-y-5 min-w-0">
-          {/* Panel Filter & Kontrol */}
           <Card className="no-print">
             <CardHeader className="pb-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -427,43 +430,39 @@ export function GrafikPage() {
                   title="FILTER & KONTROL GRAFIK (UTC)"
                   infoText="Grafik diperbarui langsung saat filter atau variabel diubah."
                 />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleResetFilters}
-                >
+                <Button variant="outline" size="sm" onClick={handleResetFilters}>
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Reset Filter</span>
                 </Button>
               </div>
 
-              {/* Pilihan Cepat Periode */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-[#64748B] mr-1">
-                  Periode Cepat:
-                </span>
-                {[
-                  { id: '7' as const, label: '7 hari' },
-                  { id: '30' as const, label: '30 hari' },
-                  { id: '60' as const, label: '60 hari' },
-                  { id: 'month' as const, label: 'Bulan ini' },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPeriodPreset(p.id)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      activePreset === p.id
-                        ? 'border-[#0057B8] bg-[#EAF4FF] text-[#0057B8]'
-                        : 'border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#12304A]'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+              {activeConfig.filterDibutuhkan.periode && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-[#64748B] mr-1">
+                    Periode Cepat:
+                  </span>
+                  {[
+                    { id: '7' as const, label: '7 hari' },
+                    { id: '30' as const, label: '30 hari' },
+                    { id: '90' as const, label: '90 hari (3 Bulan)' },
+                    { id: 'month' as const, label: 'Bulan ini' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPeriodPreset(p.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        activePreset === p.id
+                          ? 'border-[#0057B8] bg-[#EAF4FF] text-[#0057B8]'
+                          : 'border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#12304A]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-              {/* Grid Input Filter Dinamis sesuai Grafik Aktif */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {activeConfig.filterDibutuhkan.periode && (
                   <>
@@ -499,16 +498,14 @@ export function GrafikPage() {
                     <Label>Jam UTC</Label>
                     <SelectNative
                       value={jamUtc}
-                      onChange={(e) =>
-                        setJamUtc(
-                          e.target.value as 'ALL' | '00 UTC' | '12 UTC'
-                        )
-                      }
+                      onChange={(e) => setJamUtc(e.target.value as GrafikJamFilter)}
                       className="text-xs"
                     >
-                      <option value="ALL">Semua Jam</option>
-                      <option value="00 UTC">00 UTC</option>
-                      <option value="12 UTC">12 UTC</option>
+                      {jamOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </SelectNative>
                   </div>
                 )}
@@ -519,9 +516,7 @@ export function GrafikPage() {
                     <SelectNative
                       value={statusFilter}
                       onChange={(e) =>
-                        setStatusFilter(
-                          e.target.value as 'ALL' | ObservationStatus
-                        )
+                        setStatusFilter(e.target.value as 'ALL' | ObservationStatus)
                       }
                       className="text-xs"
                     >
@@ -603,10 +598,8 @@ export function GrafikPage() {
             </CardHeader>
           </Card>
 
-          {/* KARTU UTAMA GRAFIK (Area Cetak & Ekspor) */}
           <Card className="print-only-container">
             <CardHeader className="pb-3 border-b border-[#E2E8F0]">
-              {/* Kop Cetak BMKG (hanya tampil saat print) */}
               <div className="hidden print:flex items-center justify-between pb-4 mb-4 border-b-2 border-[#12304A]">
                 <div className="flex items-center gap-3">
                   <BmkgLogo className="h-12 w-12" />
@@ -638,7 +631,6 @@ export function GrafikPage() {
                   </p>
                 </div>
 
-                {/* Tombol Aksi pada Grafik */}
                 <div className="no-print flex flex-wrap items-center gap-2">
                   <Button
                     variant={showTable ? 'default' : 'outline'}
@@ -652,19 +644,11 @@ export function GrafikPage() {
                         : 'Tampilkan Tabel Data'}
                     </span>
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDownloadPng}
-                  >
+                  <Button variant="outline" size="sm" onClick={handleDownloadPng}>
                     <Download className="h-3.5 w-3.5" />
                     <span>Unduh PNG</span>
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDownloadPdf}
-                  >
+                  <Button variant="outline" size="sm" onClick={handleDownloadPdf}>
                     <FileText className="h-3.5 w-3.5" />
                     <span>Unduh PDF</span>
                   </Button>
@@ -728,7 +712,6 @@ export function GrafikPage() {
                     </div>
                   )}
 
-                  {/* Tabel Data di Balik Grafik (Toggle) */}
                   {showTable && (
                     <div className="pt-3 border-t border-[#E2E8F0] space-y-2">
                       <p className="text-xs font-extrabold uppercase tracking-wider text-[#12304A]">

@@ -1,12 +1,12 @@
 export const STORAGE_KEYS = {
   SESSION: 'bmkg_aerologi_session_v1',
   USERS: 'bmkg_aerologi_users_v1',
-  RASON: 'bmkg_aerologi_rason_v1',
-  PIBAL: 'bmkg_aerologi_pibal_v1',
-  ACTIVITY: 'bmkg_aerologi_activity_v1',
-  MINING: 'bmkg_aerologi_mining_v1',
-  SETTINGS: 'bmkg_aerologi_settings_v1',
-  LAST_CHART: 'bmkg_aerologi_last_chart_v1',
+  RASON: 'bmkg_aerologi_rason_v2',
+  PIBAL: 'bmkg_aerologi_pibal_v2',
+  ACTIVITY: 'bmkg_aerologi_activity_v2',
+  MINING: 'bmkg_aerologi_mining_v2',
+  SETTINGS: 'bmkg_aerologi_settings_v2',
+  LAST_CHART: 'bmkg_aerologi_last_chart_v2',
 } as const;
 
 export function readStorage<T>(key: string, fallback: () => T): T {

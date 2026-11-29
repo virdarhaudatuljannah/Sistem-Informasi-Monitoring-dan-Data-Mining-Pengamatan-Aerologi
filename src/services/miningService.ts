@@ -39,7 +39,6 @@ export const ALL_MINING_FEATURES: FeatureMeta[] = [
   },
 ];
 
-// Variabel khusus EDA (mencakup Wind Direction derajat untuk eksplorasi distribusi)
 export const EDA_VARIABLES: FeatureMeta[] = [
   { key: 'pressure', label: 'Pressure', satuan: 'hPa' },
   { key: 'bk', label: 'Temperature', satuan: '°C' },
@@ -57,21 +56,44 @@ const CLUSTER_COLORS = [
   '#7C3AED',
 ];
 
+function hasCompleteNumericFeatures(row: RasonObservation): boolean {
+  return (
+    row.pressure !== null &&
+    Number.isFinite(row.pressure) &&
+    row.bk !== null &&
+    Number.isFinite(row.bk) &&
+    row.bb !== null &&
+    Number.isFinite(row.bb) &&
+    row.rh !== null &&
+    Number.isFinite(row.rh) &&
+    row.arah_angin !== null &&
+    Number.isFinite(row.arah_angin) &&
+    row.kecepatan_angin !== null &&
+    Number.isFinite(row.kecepatan_angin)
+  );
+}
+
+function getNumericCleanRows(rows: RasonObservation[]): RasonObservation[] {
+  const valid = rows.filter(hasCompleteNumericFeatures);
+  return valid.length > 0 ? valid : rows;
+}
+
 export function extractNumericValue(row: RasonObservation, key: string): number {
-  const rad = (row.arah_angin * Math.PI) / 180;
+  const arah = row.arah_angin ?? 0;
+  const rad = (arah * Math.PI) / 180;
   switch (key) {
     case 'pressure':
-      return row.pressure;
+      return row.pressure ?? 1010;
     case 'bk':
-      return row.bk;
+      return row.bk ?? 26;
     case 'bb':
-      return row.bb;
+      return row.bb ?? 24.5;
     case 'rh':
-      return row.rh;
+      return row.rh ?? 85;
     case 'kecepatan_angin':
-      return row.kecepatan_angin;
+      return row.kecepatan_angin ?? 5;
     case 'arah_angin':
-      return row.arah_angin;
+      return arah;
     case 'sin_arah':
       return Number(Math.sin(rad).toFixed(4));
     case 'cos_arah':
@@ -134,11 +156,14 @@ export function detectIqrOutliers(
   rows: RasonObservation[],
   iqrMultiplier = 1.5
 ): string[] {
+  const validRows = getNumericCleanRows(rows);
   const keys = ['pressure', 'bk', 'rh', 'kecepatan_angin'] as const;
   const bounds = new Map<string, { low: number; high: number }>();
 
   for (const key of keys) {
-    const vals = rows.map((r) => r[key]).sort((a, b) => a - b);
+    const vals = validRows
+      .map((r) => extractNumericValue(r, key))
+      .sort((a, b) => a - b);
     const q1 = quantile(vals, 0.25);
     const q3 = quantile(vals, 0.75);
     const iqr = q3 - q1;
@@ -148,11 +173,12 @@ export function detectIqrOutliers(
     });
   }
 
-  return rows
+  return validRows
     .filter((row) =>
       keys.some((key) => {
         const b = bounds.get(key)!;
-        return row[key] < b.low || row[key] > b.high || Boolean(row.is_outlier);
+        const val = extractNumericValue(row, key);
+        return val < b.low || val > b.high || Boolean(row.is_outlier);
       })
     )
     .map((r) => r.id);
@@ -185,10 +211,6 @@ function scaleVectors(matrix: number[][], method: ScalingMethod): number[][] {
   return scaled;
 }
 
-/**
- * Menghitung proyeksi PCA 2 dimensi (PC1, PC2) murni di TypeScript
- * untuk visualisasi ketika fitur > 2.
- */
 function computePca2D(matrix: number[][]): Array<{ pc1: number; pc2: number }> {
   const n = matrix.length;
   if (n === 0) return [];
@@ -200,7 +222,6 @@ function computePca2D(matrix: number[][]): Array<{ pc1: number; pc2: number }> {
     }));
   }
 
-  // Pusatkan matriks terhadap rata-rata
   const means = new Array<number>(d).fill(0);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < d; j++) means[j] += matrix[i][j];
@@ -209,7 +230,6 @@ function computePca2D(matrix: number[][]): Array<{ pc1: number; pc2: number }> {
 
   const centered = matrix.map((row) => row.map((v, j) => v - means[j]));
 
-  // Matriks kovarians d x d
   const cov: number[][] = Array.from({ length: d }, () =>
     new Array<number>(d).fill(0)
   );
@@ -225,7 +245,6 @@ function computePca2D(matrix: number[][]): Array<{ pc1: number; pc2: number }> {
     }
   }
 
-  // Metode Jacobi simetris untuk mendapatkan eigenvektor & eigennilai
   const V: number[][] = Array.from({ length: d }, (_, i) =>
     Array.from({ length: d }, (__, j) => (i === j ? 1 : 0))
   );
@@ -317,7 +336,6 @@ function runSingleKMeans(vectors: number[][], k: number, maxIter = 60) {
   }
   const actualK = Math.min(k, n);
 
-  // Inisialisasi K-Means++ deterministik
   const centroids: number[][] = [[...vectors[0]]];
   while (centroids.length < actualK) {
     let bestIdx = 0;
@@ -479,11 +497,24 @@ export const miningService = {
   ): MiningPreprocessingResult {
     const rawCount = rows.length;
 
-    // Deteksi duplikat (tanggal + jam_utc sama)
+    const completeRows =
+      options.strategi_missing === 'drop'
+        ? rows.filter(hasCompleteNumericFeatures)
+        : rows.map((r) => ({
+            ...r,
+            pressure: extractNumericValue(r, 'pressure'),
+            bk: extractNumericValue(r, 'bk'),
+            bb: extractNumericValue(r, 'bb'),
+            rh: extractNumericValue(r, 'rh'),
+            arah_angin: extractNumericValue(r, 'arah_angin'),
+            kecepatan_angin: extractNumericValue(r, 'kecepatan_angin'),
+          }));
+    const afterMissing = completeRows.length;
+
     const seen = new Set<string>();
     const nonDuplicateRows: RasonObservation[] = [];
     let duplicateCount = 0;
-    for (const r of rows) {
+    for (const r of completeRows) {
       const key = `${r.tanggal}_${r.jam_utc}`;
       if (seen.has(key)) {
         duplicateCount++;
@@ -500,7 +531,7 @@ export const miningService = {
       options.ambang_iqr ?? 1.5
     );
     const afterOutlier = options.hapus_outlier
-      ? afterDuplicate - outlierIds.length
+      ? Math.max(0, afterDuplicate - outlierIds.length)
       : afterDuplicate;
 
     const ws = this.getWorkspace();
@@ -524,12 +555,12 @@ export const miningService = {
         tahap: 'Missing Value',
         deskripsi: `Penanganan nilai kosong (${options.strategi_missing})`,
         jumlah_sebelum: rawCount,
-        jumlah_sesudah: rawCount,
+        jumlah_sesudah: afterMissing,
       },
       {
         tahap: 'Duplicate',
         deskripsi: 'Pemeriksaan kombinasi Tanggal + Jam UTC ganda',
-        jumlah_sebelum: rawCount,
+        jumlah_sebelum: afterMissing,
         jumlah_sesudah: afterDuplicate,
       },
       {
@@ -611,11 +642,12 @@ export const miningService = {
     ambangVariansi = 0.05
   ): MiningFeatureSelectionResult {
     const ws = this.getWorkspace();
+    const validRows = getNumericCleanRows(rows);
     const available = ALL_MINING_FEATURES;
 
     const vectorsByFeat: Record<string, number[]> = {};
     for (const feat of available) {
-      vectorsByFeat[feat.key] = rows.map((r) => extractNumericValue(r, feat.key));
+      vectorsByFeat[feat.key] = validRows.map((r) => extractNumericValue(r, feat.key));
     }
 
     const skor_fitur = available.map((feat) => {
@@ -672,7 +704,7 @@ export const miningService = {
     const ws = this.getWorkspace();
     const prep = ws.preprocessing;
 
-    let candidateRows = [...rows];
+    let candidateRows = getNumericCleanRows(rows);
     if (options.periode_awal) {
       candidateRows = candidateRows.filter(
         (r) => r.tanggal >= options.periode_awal!
@@ -688,7 +720,7 @@ export const miningService = {
       if (clean.length >= 6) candidateRows = clean;
     }
 
-    const activeRows = candidateRows.length >= 2 ? candidateRows : rows;
+    const activeRows = candidateRows.length >= 2 ? candidateRows : getNumericCleanRows(rows);
     const fitur =
       options.fitur && options.fitur.length >= 2
         ? options.fitur
@@ -706,7 +738,6 @@ export const miningService = {
     const scaledMatrix = scaleVectors(rawMatrix, metodeSkala);
     const pcaCoords = computePca2D(scaledMatrix);
 
-    // Hitung kurva Elbow & Silhouette (K=2..6)
     const elbow_points: Array<{ k: number; wcss: number; silhouette: number }> =
       [];
     for (let testK = 2; testK <= 6; testK++) {
@@ -741,10 +772,10 @@ export const miningService = {
         rason_id: row.id,
         tanggal: row.tanggal,
         jam_utc: row.jam_utc,
-        pressure: row.pressure,
-        temperature: row.bk,
-        rh: row.rh,
-        wind_speed: row.kecepatan_angin,
+        pressure: extractNumericValue(row, 'pressure'),
+        temperature: extractNumericValue(row, 'bk'),
+        rh: extractNumericValue(row, 'rh'),
+        wind_speed: extractNumericValue(row, 'kecepatan_angin'),
         cluster_id: clusterId,
         jarak_centroid: Number(dist.toFixed(3)),
         pc1: pcaCoords[idx]?.pc1 ?? 0,

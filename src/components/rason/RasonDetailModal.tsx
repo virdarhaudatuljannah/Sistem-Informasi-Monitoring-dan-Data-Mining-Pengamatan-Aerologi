@@ -11,6 +11,7 @@ import {
 import { StatusBadge } from '@/src/components/ui/status-badge';
 import {
   cn,
+  formatJamUtcBadge,
   formatUtcDateIndo,
   formatUtcIsoToDisplay,
 } from '@/src/lib/utils';
@@ -56,7 +57,7 @@ export function RasonDetailModal({
     return logs.filter(
       (l) =>
         l.detail.includes(record.tanggal) ||
-        l.detail.includes(record.no_tr) ||
+        (record.no_tr && l.detail.includes(record.no_tr)) ||
         l.modul.toLowerCase().includes('rason')
     );
   }, [logs, record]);
@@ -70,13 +71,13 @@ export function RasonDetailModal({
           <DialogTitle className="flex flex-wrap items-center gap-2.5">
             <span>Detail Pengamatan RASON</span>
             <span className="font-mono text-sm text-[#0057B8]">
-              {record.no_tr}
+              {record.no_tr || 'Belum ada NO TR'}
             </span>
             <StatusBadge status={record.status} />
           </DialogTitle>
           <DialogDescription>
-            {formatUtcDateIndo(record.tanggal)} · {record.jam_utc} · Petugas:{' '}
-            {record.petugas}
+            {formatUtcDateIndo(record.tanggal)} · {formatJamUtcBadge(record.jam_utc)} · Petugas:{' '}
+            {record.petugas || '-'}
           </DialogDescription>
         </DialogHeader>
 
@@ -111,19 +112,19 @@ export function RasonDetailModal({
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3.5">
                 <p className="text-[11px] text-[#64748B]">Tekanan</p>
                 <p className="font-mono text-lg font-extrabold text-[#12304A]">
-                  {record.pressure} hPa
+                  {record.pressure !== null ? `${record.pressure} hPa` : '-'}
                 </p>
               </div>
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3.5">
                 <p className="text-[11px] text-[#64748B]">BK / BB</p>
                 <p className="font-mono text-lg font-extrabold text-[#12304A]">
-                  {record.bk}° / {record.bb}°
+                  {record.bk ?? '-'}° / {record.bb ?? '-'}°
                 </p>
               </div>
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3.5">
-                <p className="text-[11px] text-[#64748B]">Kelembaban RH</p>
-                <p className="font-mono text-lg font-extrabold text-[#12304A]">
-                  {record.rh}%
+                <p className="text-[11px] text-[#64748B]">OPS s/d · Press</p>
+                <p className="font-mono text-base font-extrabold text-[#12304A]">
+                  {record.ops || '-'} · {record.press_akhir ?? '-'}
                 </p>
               </div>
               <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3.5">
@@ -135,8 +136,11 @@ export function RasonDetailModal({
             </div>
 
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 text-xs space-y-1.5">
-              <p className="font-bold text-[#12304A]">Keterangan Peluncuran</p>
-              <p className="text-[#64748B]">{record.keterangan}</p>
+              <p className="font-bold text-[#12304A]">Kode KET Balon &amp; Catatan Harian</p>
+              <p className="text-[#64748B]">
+                Kode Balon: <strong className="font-mono text-[#12304A]">{record.keterangan || '-'}</strong>
+                {record.ket_harian ? ` · Catatan Harian: ${record.ket_harian}` : ''}
+              </p>
             </div>
           </TabsPrimitive.Content>
 
@@ -147,28 +151,26 @@ export function RasonDetailModal({
                 <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
                   {[
                     ['TGL (UTC)', formatUtcDateIndo(record.tanggal)],
-                    ['JAM', record.jam_utc],
-                    ['TAB / PAB', record.tab_pab],
-                    ['TCD / PCD', record.tcd_pcd],
-                    ['B. PUTIH', record.b_putih],
-                    ['TRF', record.trf],
-                    ['PARASUT', record.parasut],
-                    ['TEKANAN', `${record.pressure} hPa`],
-                    ['BK / BB', `${record.bk} °C / ${record.bb} °C`],
-                    ['RH', `${record.rh} %`],
+                    ['JAM', formatJamUtcBadge(record.jam_utc)],
+                    ['TAB / PAB', record.tab_pab || '-'],
+                    ['TCD / PCD', record.tcd_pcd || '-'],
+                    ['B. PUTIH / TRF / PARASUT', `${record.b_putih} / ${record.trf} / ${record.parasut}`],
+                    ['TEKANAN', record.pressure !== null ? `${record.pressure} hPa` : '-'],
+                    ['BK / BB', `${record.bk ?? '-'} °C / ${record.bb ?? '-'} °C`],
+                    ['RH', record.rh !== null ? `${record.rh} %` : '-'],
                     [
                       'ARAH / KEC',
-                      `${record.arah_angin}° / ${record.kecepatan_angin} knot`,
+                      `${record.arah_angin ?? '-'}° / ${record.kecepatan_angin ?? '-'} knot`,
                     ],
                     [
                       'AWAN (L / M / H)',
-                      `${record.awan_l} · ${record.awan_m} · ${record.awan_h}`,
+                      `${record.awan_l || '-'} · ${record.awan_m || '-'} · ${record.awan_h || '-'}`,
                     ],
-                    ['PRESENT WEATHER', record.present_weather],
-                    ['KET', record.ket_harian],
+                    ['PRESENT WEATHER', record.present_weather || '-'],
+                    ['KET', record.ket_harian || '-'],
                   ].map(([k, v]) => (
                     <tr key={k}>
-                      <td className="py-2 px-3.5 font-semibold text-[#64748B] w-44 bg-[#F5FAFF]">
+                      <td className="py-2 px-3.5 font-semibold text-[#64748B] w-48 bg-[#F5FAFF]">
                         {k}
                       </td>
                       <td className="py-2 px-3.5 font-mono text-[#12304A]">
@@ -187,19 +189,19 @@ export function RasonDetailModal({
               <table className="w-full text-left text-xs">
                 <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
                   {[
-                    ['TGL / JAM', `${formatUtcDateIndo(record.tanggal)} · ${record.jam_utc}`],
-                    ['FREK', `${record.frek} MHz`],
-                    ['ΔT', `${record.delta_t}`],
-                    ['ΔRH', `${record.delta_rh}`],
-                    ['ΔH', `${record.delta_h}`],
-                    ['OPS s/d', record.ops],
-                    ['Press', `${record.press_akhir}`],
-                    ['NO TR', record.no_tr],
-                    ['PETUGAS', record.petugas],
-                    ['KET', record.keterangan],
+                    ['TGL / JAM', `${formatUtcDateIndo(record.tanggal)} · ${formatJamUtcBadge(record.jam_utc)}`],
+                    ['FREK', record.frek !== null ? `${record.frek.toFixed(5)} MHz` : '-'],
+                    ['ΔT', record.delta_t !== null ? `${record.delta_t.toFixed(2)}` : '-'],
+                    ['ΔRH', record.delta_rh !== null ? `${record.delta_rh.toFixed(1)}` : '-'],
+                    ['ΔH', record.delta_h !== null ? `${record.delta_h.toFixed(1)}` : '-'],
+                    ['OPS s/d', record.ops || '-'],
+                    ['Press (hPa)', record.press_akhir !== null ? `${record.press_akhir.toFixed(1)}` : '-'],
+                    ['KET', record.keterangan || '-'],
+                    ['NO TR', record.no_tr || '-'],
+                    ['PETUGAS', record.petugas || '-'],
                   ].map(([k, v]) => (
                     <tr key={k}>
-                      <td className="py-2 px-3.5 font-semibold text-[#64748B] w-44 bg-[#F5FAFF]">
+                      <td className="py-2 px-3.5 font-semibold text-[#64748B] w-48 bg-[#F5FAFF]">
                         {k}
                       </td>
                       <td className="py-2 px-3.5 font-mono text-[#12304A]">

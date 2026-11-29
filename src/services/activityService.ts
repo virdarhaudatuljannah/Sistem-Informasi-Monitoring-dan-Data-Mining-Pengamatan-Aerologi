@@ -1,12 +1,14 @@
-import { generateInitialActivityLogs } from '@/src/data/mockData';
+import { INITIAL_ACTIVITY_LOGS } from '@/src/data/mockData';
 import { ActivityLog, ActivityStatus, UserRole } from '@/src/types/aerologi';
 import { readStorage, STORAGE_KEYS, writeStorage } from './storageKeys';
+
+const getInitialActivityLogs = (): ActivityLog[] => INITIAL_ACTIVITY_LOGS;
 
 export const activityService = {
   async list(): Promise<ActivityLog[]> {
     const logs = readStorage<ActivityLog[]>(
       STORAGE_KEYS.ACTIVITY,
-      generateInitialActivityLogs
+      getInitialActivityLogs
     ).map((l) => ({
       ...l,
       status: l.status ?? 'Success',
@@ -24,7 +26,7 @@ export const activityService = {
   }): Promise<ActivityLog> {
     const logs = readStorage<ActivityLog[]>(
       STORAGE_KEYS.ACTIVITY,
-      generateInitialActivityLogs
+      getInitialActivityLogs
     );
     const created: ActivityLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -42,6 +44,6 @@ export const activityService = {
   },
 
   async clearAll(): Promise<void> {
-    writeStorage(STORAGE_KEYS.ACTIVITY, generateInitialActivityLogs());
+    writeStorage(STORAGE_KEYS.ACTIVITY, getInitialActivityLogs());
   },
 };

@@ -44,16 +44,16 @@ export function MonitoringStatusPage() {
     return dates.map((tanggal) => ({
       tanggal,
       rason00:
-        rasonList.find((r) => r.tanggal === tanggal && r.jam_utc === '00 UTC')
+        rasonList.find((r) => r.tanggal === tanggal && r.jam_utc === '00')
           ?.status ?? 'Pending',
       rason12:
-        rasonList.find((r) => r.tanggal === tanggal && r.jam_utc === '12 UTC')
+        rasonList.find((r) => r.tanggal === tanggal && r.jam_utc === '12')
           ?.status ?? 'Pending',
-      pibal00:
-        pibalList.find((p) => p.tanggal === tanggal && p.jam_utc === '00 UTC')
+      pibal06:
+        pibalList.find((p) => p.tanggal === tanggal && p.jam_utc === '06')
           ?.status ?? 'Pending',
-      pibal12:
-        pibalList.find((p) => p.tanggal === tanggal && p.jam_utc === '12 UTC')
+      pibal18:
+        pibalList.find((p) => p.tanggal === tanggal && p.jam_utc === '18')
           ?.status ?? 'Pending',
     }));
   }, [rasonList, pibalList, windowDays]);
@@ -62,8 +62,8 @@ export function MonitoringStatusPage() {
     const allSlots = matrix.flatMap((m) => [
       m.rason00,
       m.rason12,
-      m.pibal00,
-      m.pibal12,
+      m.pibal06,
+      m.pibal18,
     ]);
     const completed = allSlots.filter((s) => s === 'Completed').length;
     const rate =
@@ -88,7 +88,7 @@ export function MonitoringStatusPage() {
             Status Monitoring Terpadu
           </h1>
           <p className="text-sm text-[#64748B]">
-            Matriks kepatuhan jadwal pengamatan RASON & PIBAL (00 UTC & 12 UTC)
+            Matriks kepatuhan jadwal pengamatan RASON (00 &amp; 12 UTC) &amp; PIBAL (06 &amp; 18 UTC)
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -103,6 +103,7 @@ export function MonitoringStatusPage() {
             <option value="14">14 Hari Terakhir</option>
             <option value="30">30 Hari Terakhir</option>
             <option value="60">60 Hari Terakhir</option>
+            <option value="90">90 Hari Terakhir</option>
           </SelectNative>
         </div>
       </div>
@@ -111,7 +112,7 @@ export function MonitoringStatusPage() {
         <CardHeader>
           <SectionTitle
             title="MATRIKS STATUS HARIAN RASON & PIBAL (UTC)"
-            infoText="Memantau kelengkapan seluruh slot pengamatan harian stasiun."
+            infoText="Memantau kelengkapan slot RASON 00/12 UTC dan PIBAL 06/18 UTC."
           />
         </CardHeader>
         <CardContent>
@@ -122,8 +123,8 @@ export function MonitoringStatusPage() {
                   <th className="py-3 px-3 font-semibold">Tanggal (UTC)</th>
                   <th className="py-3 px-3 font-semibold">RASON 00 UTC</th>
                   <th className="py-3 px-3 font-semibold">RASON 12 UTC</th>
-                  <th className="py-3 px-3 font-semibold">PIBAL 00 UTC</th>
-                  <th className="py-3 px-3 font-semibold">PIBAL 12 UTC</th>
+                  <th className="py-3 px-3 font-semibold">PIBAL 06 UTC</th>
+                  <th className="py-3 px-3 font-semibold">PIBAL 18 UTC</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]/70">
@@ -139,10 +140,10 @@ export function MonitoringStatusPage() {
                       <StatusBadge status={row.rason12} />
                     </td>
                     <td className="py-2.5 px-3">
-                      <StatusBadge status={row.pibal00} />
+                      <StatusBadge status={row.pibal06} />
                     </td>
                     <td className="py-2.5 px-3">
-                      <StatusBadge status={row.pibal12} />
+                      <StatusBadge status={row.pibal18} />
                     </td>
                   </tr>
                 ))}

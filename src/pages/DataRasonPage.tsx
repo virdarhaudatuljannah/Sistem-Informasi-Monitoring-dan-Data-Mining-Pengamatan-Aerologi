@@ -1,192 +1,196 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileSpreadsheet,
-  Pencil,
-  Plus,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { RasonDetailModal } from '@/src/components/rason/RasonDetailModal';
-import { RasonStepperModal } from '@/src/components/rason/RasonStepperModal';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/src/components/ui/card';
+import { Input, Label, SelectNative } from '@/src/components/ui/input';
+import { EmptyState, Skeleton, StatusBadge } from '@/src/components/ui/status-badge';
+import { exportRasonWorkbookExcel } from '@/src/lib/excelExport';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/src/components/ui/dialog';
-import { Input, SelectNative } from '@/src/components/ui/input';
-import {
-  SectionTitle,
-  Skeleton,
-  StatusBadge,
-} from '@/src/components/ui/status-badge';
-import { useAuth } from '@/src/context/AuthContext';
-import {
+  BULAN_ID,
   exportToCsv,
-  exportToExcel,
+  formatBulanTahunUpper,
+  formatJamUtcBadge,
   formatUtcDateIndo,
+  formatUtcDateNumeric,
   getTodayUtcDateString,
 } from '@/src/lib/utils';
-import { activityService } from '@/src/services/activityService';
 import { rasonService } from '@/src/services/rasonService';
-import { RasonObservation } from '@/src/types/aerologi';
+import { settingsService } from '@/src/services/settingsService';
+import {
+  ObservationStatus,
+  RasonObservation,
+  StationSettings,
+} from '@/src/types/aerologi';
+
+const PAGE_SIZE = 12;
 
 export function DataRasonPage() {
-  const { user } = useAuth();
+  const todayParts = getTodayUtcDateString().split('-').map(Number);
+  const [selectedMonth, setSelectedMonth] = useState<number>(todayParts[1] || 11);
+  const [selectedYear, setSelectedYear] = useState<number>(todayParts[0] || 2026);
+  const [allMonthsMode, setAllMonthsMode] = useState(false);
+
+  const [data, setData] = useState<RasonObservation[]>([]);
+  const [settings, setSettings] = useState<StationSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  const [rows, setRows] = useState<RasonObservation[]>([]);
 
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
-  const [jamFilter, setJamFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [jamFilter, setJamFilter] = useState<'ALL' | '00' | '12'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ObservationStatus>('ALL');
   const [petugasFilter, setPetugasFilter] = useState('ALL');
   const [page, setPage] = useState(1);
-  const pageSize = 12;
-
-  const [stepperOpen, setStepperOpen] = useState(false);
-  const [editingRecord, setEditingRecord] = useState<RasonObservation | null>(
-    null
-  );
-  const [detailRecord, setDetailRecord] = useState<RasonObservation | null>(
-    null
-  );
-  const [deleteTarget, setDeleteTarget] = useState<RasonObservation | null>(
-    null
-  );
-
-  const loadData = async () => {
-    setLoading(true);
-    const data = await rasonService.list();
-    setRows(data);
-    setLoading(false);
-  };
+  const [detailRecord, setDetailRecord] = useState<RasonObservation | null>(null);
 
   useEffect(() => {
-    loadData();
+    Promise.all([rasonService.list(), settingsService.get()]).then(([rows, st]) => {
+      setData(rows);
+      setSettings(st);
+      setLoading(false);
+    });
   }, []);
+
+  const monthPrefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
+  const bulanTahunLabel = allMonthsMode
+    ? 'SEMUA BULAN (SEP–NOV 2026)'
+    : formatBulanTahunUpper(selectedMonth, selectedYear);
+
+  const availableYears = useMemo(() => {
+    const yrs = new Set<number>([2025, 2026, 2027]);
+    data.forEach((d) => {
+      const y = Number(d.tanggal.slice(0, 4));
+      if (y) yrs.add(y);
+    });
+    return Array.from(yrs).sort((a, b) => a - b);
+  }, [data]);
+
+  const petugasList = useMemo(
+    () => Array.from(new Set(data.map((d) => d.petugas).filter(Boolean))).sort(),
+    [data]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
+    return data.filter((r) => {
+      if (!allMonthsMode && !r.tanggal.startsWith(monthPrefix)) return false;
       if (dateFilter && r.tanggal !== dateFilter) return false;
       if (jamFilter !== 'ALL' && r.jam_utc !== jamFilter) return false;
       if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
       if (petugasFilter !== 'ALL' && r.petugas !== petugasFilter) return false;
       if (!q) return true;
       return (
-        r.tanggal.includes(q) ||
         r.no_tr.toLowerCase().includes(q) ||
         r.petugas.toLowerCase().includes(q) ||
-        r.keterangan.toLowerCase().includes(q)
+        r.keterangan.toLowerCase().includes(q) ||
+        r.tanggal.includes(q) ||
+        formatUtcDateNumeric(r.tanggal).includes(q)
       );
     });
-  }, [rows, search, dateFilter, jamFilter, statusFilter, petugasFilter]);
+  }, [
+    data,
+    allMonthsMode,
+    monthPrefix,
+    dateFilter,
+    jamFilter,
+    statusFilter,
+    petugasFilter,
+    search,
+  ]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page]
-  );
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paged = useMemo(() => {
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page, totalPages]);
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    toast.info('Data sedang diproses.');
-    try {
-      await rasonService.remove(deleteTarget.id);
-      if (user) {
-        await activityService.log({
-          pengguna: user.nama,
-          role: user.role,
-          modul: 'Data RASON',
-          aksi: 'Hapus Data',
-          detail: `Menghapus data RASON ${deleteTarget.tanggal} ${deleteTarget.jam_utc} (${deleteTarget.no_tr}).`,
-        });
-      }
-      toast.success('Data berhasil disimpan.');
-      setDeleteTarget(null);
-      await loadData();
-    } catch {
-      toast.error('Data gagal diproses.');
-    }
-  };
+  useEffect(() => {
+    setPage(1);
+  }, [search, dateFilter, jamFilter, statusFilter, petugasFilter, selectedMonth, selectedYear, allMonthsMode]);
 
-  const mapExportRows = () =>
-    filtered.map((r) => ({
-      Tanggal_UTC: r.tanggal,
-      Jam_UTC: r.jam_utc,
-      TAB_PAB: r.tab_pab,
-      TCD_PCD: r.tcd_pcd,
-      B_PUTIH: r.b_putih,
-      TRF: r.trf,
-      PARASUT: r.parasut,
-      Pressure_hPa: r.pressure,
-      BK_C: r.bk,
-      BB_C: r.bb,
-      RH_Persen: r.rh,
-      Arah_Derajat: r.arah_angin,
-      Kecepatan_Knot: r.kecepatan_angin,
-      Awan_L: r.awan_l,
-      Awan_M: r.awan_m,
-      Awan_H: r.awan_h,
-      Present_Weather: r.present_weather,
-      FREK: r.frek,
-      Delta_T: r.delta_t,
-      Delta_RH: r.delta_rh,
-      Delta_H: r.delta_h,
-      OPS: r.ops,
-      Press_Akhir: r.press_akhir,
-      NO_TR: r.no_tr,
-      Petugas: r.petugas,
-      Status: r.status,
-      Status_Data: r.status_data,
-      Keterangan: r.keterangan,
-    }));
-
-  const handleExportExcel = () => {
-    if (filtered.length === 0) {
-      toast.error('Data belum lengkap.');
+  const handleExportExcel = async () => {
+    if (filtered.length === 0 || !settings) {
+      toast.error('Tidak ada data untuk diekspor.');
       return;
     }
-    exportToExcel(
-      mapExportRows(),
-      `data_rason_minangkabau_${getTodayUtcDateString()}.xlsx`,
-      'RASON'
+    await exportRasonWorkbookExcel(
+      filtered,
+      selectedMonth,
+      selectedYear,
+      settings,
+      `data_rason_${allMonthsMode ? 'semua' : monthPrefix}.xlsx`
     );
-    toast.success('Data berhasil disimpan.');
+    toast.success('Export Excel Data RASON berhasil.');
   };
 
   const handleExportCsv = () => {
     if (filtered.length === 0) {
-      toast.error('Data belum lengkap.');
+      toast.error('Tidak ada data untuk diekspor.');
       return;
     }
     exportToCsv(
-      mapExportRows(),
-      `data_rason_minangkabau_${getTodayUtcDateString()}.csv`
+      filtered.map((r, i) => ({
+        No: i + 1,
+        TGL: formatUtcDateNumeric(r.tanggal),
+        JAM: r.jam_utc,
+        TAB_PAB: r.tab_pab,
+        TCD_PCD: r.tcd_pcd,
+        B_PUTIH: r.b_putih,
+        TRF: r.trf,
+        PARASUT: r.parasut,
+        TEKANAN: r.pressure ?? '',
+        BK: r.bk ?? '',
+        BB: r.bb ?? '',
+        RH: r.rh ?? '',
+        ARAH: r.arah_angin ?? '',
+        KEC: r.kecepatan_angin ?? '',
+        AWAN_L: r.awan_l,
+        AWAN_M: r.awan_m,
+        AWAN_H: r.awan_h,
+        PRESENT_WEATHER: r.present_weather,
+        FREK: r.frek ?? '',
+        DELTA_T: r.delta_t ?? '',
+        DELTA_RH: r.delta_rh ?? '',
+        DELTA_H: r.delta_h ?? '',
+        OPS_SD: r.ops,
+        PRESS_AKHIR: r.press_akhir ?? '',
+        KET: r.keterangan,
+        NO_TR: r.no_tr,
+        PETUGAS: r.petugas,
+        STATUS: r.status,
+      })),
+      `data_rason_${allMonthsMode ? 'semua' : monthPrefix}.csv`
     );
-    toast.success('Data berhasil disimpan.');
+    toast.success('Export CSV Data RASON berhasil.');
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#12304A]">
-            Data Pengamatan RASON
-          </h1>
-          <p className="text-sm text-[#64748B]">
-            Arsip lengkap parameter Monitoring Harian & Balon RASON (UTC)
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#12304A]">
+              Data RASON
+            </h1>
+            <span className="rounded-xl border border-[#0057B8]/25 bg-[#EAF4FF] px-3 py-1 text-xs font-extrabold tracking-wide text-[#0057B8] font-mono">
+              BULAN : {bulanTahunLabel}
+            </span>
+          </div>
+          <p className="text-sm text-[#64748B] mt-1">
+            Arsip pengamatan harian &amp; balon RASON (00 &amp; 12 UTC) dengan pencarian, filter multi-kriteria, dan ekspor Excel/CSV.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex items-center gap-2">
           <Button variant="outline" onClick={handleExportExcel}>
             <FileSpreadsheet className="h-4 w-4" />
             <span>Export Excel</span>
@@ -195,204 +199,205 @@ export function DataRasonPage() {
             <Download className="h-4 w-4" />
             <span>Export CSV</span>
           </Button>
-          <Button
-            onClick={() => {
-              setEditingRecord(null);
-              setStepperOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            <span>Tambah Pengamatan</span>
-          </Button>
         </div>
       </div>
 
       <Card>
-        <CardHeader className="pb-4">
-          <SectionTitle
-            title="FILTER & PENCARIAN DATA RASON"
-            rightSlot={
-              <span className="text-xs font-mono text-[#64748B] tabular-nums">
-                Total: {filtered.length} baris
-              </span>
-            }
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#64748B]" />
-              <Input
-                value={search}
+        <CardHeader className="pb-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <SelectNative
+                value={String(selectedMonth)}
                 onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
+                  setSelectedMonth(Number(e.target.value));
+                  setAllMonthsMode(false);
                 }}
-                placeholder="Cari tanggal, NO TR, petugas..."
-                className="pl-10"
+                disabled={allMonthsMode}
+                className="w-[140px] font-semibold"
+              >
+                {BULAN_ID.map((n, i) => (
+                  <option key={n} value={i + 1}>
+                    {n}
+                  </option>
+                ))}
+              </SelectNative>
+              <SelectNative
+                value={String(selectedYear)}
+                onChange={(e) => {
+                  setSelectedYear(Number(e.target.value));
+                  setAllMonthsMode(false);
+                }}
+                disabled={allMonthsMode}
+                className="w-[95px] font-mono font-semibold"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </SelectNative>
+              <Button
+                variant={allMonthsMode ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setAllMonthsMode((p) => !p)}
+              >
+                {allMonthsMode ? 'Tampil Per Bulan' : 'Tampil Semua Bulan'}
+              </Button>
+            </div>
+            <span className="text-xs text-[#64748B] font-mono">
+              {filtered.length} baris ditemukan
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="space-y-1">
+              <Label>Pencarian</Label>
+              <div className="relative">
+                <Search className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="NO TR, petugas, ket..."
+                  className="pl-9"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label>Tanggal UTC</Label>
+              <Input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
               />
             </div>
-            <Input
-              type="date"
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value);
-                setPage(1);
-              }}
-            />
-            <SelectNative
-              value={jamFilter}
-              onChange={(e) => {
-                setJamFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">Semua Jam UTC</option>
-              <option value="00 UTC">00 UTC</option>
-              <option value="12 UTC">12 UTC</option>
-            </SelectNative>
-            <SelectNative
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="Completed">Completed</option>
-              <option value="Pending">Pending</option>
-              <option value="Trouble">Trouble</option>
-            </SelectNative>
-            <SelectNative
-              value={petugasFilter}
-              onChange={(e) => {
-                setPetugasFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">Semua Petugas</option>
-              <option value="Petugas A">Petugas A</option>
-              <option value="Petugas B">Petugas B</option>
-              <option value="Petugas C">Petugas C</option>
-            </SelectNative>
+            <div className="space-y-1">
+              <Label>Jam UTC</Label>
+              <SelectNative
+                value={jamFilter}
+                onChange={(e) => setJamFilter(e.target.value as 'ALL' | '00' | '12')}
+              >
+                <option value="ALL">Semua Jam</option>
+                <option value="00">00 UTC</option>
+                <option value="12">12 UTC</option>
+              </SelectNative>
+            </div>
+            <div className="space-y-1">
+              <Label>Status</Label>
+              <SelectNative
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as 'ALL' | ObservationStatus)
+                }
+              >
+                <option value="ALL">Semua Status</option>
+                <option value="Completed">Completed</option>
+                <option value="Pending">Pending</option>
+                <option value="Trouble">Trouble</option>
+              </SelectNative>
+            </div>
+            <div className="space-y-1">
+              <Label>Petugas</Label>
+              <SelectNative
+                value={petugasFilter}
+                onChange={(e) => setPetugasFilter(e.target.value)}
+              >
+                <option value="ALL">Semua Petugas</option>
+                {petugasList.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </SelectNative>
+            </div>
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="p-0">
           {loading ? (
-            <div className="space-y-2.5 py-4">
+            <div className="p-6 space-y-3">
               {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-11 w-full" />
+                <Skeleton key={i} className="h-10 w-full" />
               ))}
             </div>
-          ) : paginated.length === 0 ? (
-            <div className="py-12 text-center space-y-3">
-              <p className="text-sm font-bold text-[#12304A]">
-                Belum ada data pengamatan RASON.
-              </p>
+          ) : paged.length === 0 ? (
+            <div className="p-6">
+              <EmptyState title="Belum ada data pengamatan RASON." />
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0]">
+              <div className="overflow-x-auto border-t border-[#E2E8F0]">
                 <table className="w-full text-left text-xs whitespace-nowrap">
-                  <thead className="bg-[#EAF4FF]/65 text-[#12304A]">
-                    <tr className="border-b border-[#E2E8F0]">
-                      <th className="py-3 px-3 font-bold">Tanggal (UTC)</th>
-                      <th className="py-3 px-3 font-bold">Jam</th>
-                      <th className="py-3 px-3 font-bold text-right">Press</th>
-                      <th className="py-3 px-3 font-bold text-right">BK</th>
-                      <th className="py-3 px-3 font-bold text-right">BB</th>
-                      <th className="py-3 px-3 font-bold text-right">RH</th>
-                      <th className="py-3 px-3 font-bold text-right">Arah</th>
-                      <th className="py-3 px-3 font-bold text-right">Kec</th>
-                      <th className="py-3 px-3 font-bold text-right">FREK</th>
-                      <th className="py-3 px-3 font-bold text-right">ΔT</th>
-                      <th className="py-3 px-3 font-bold text-right">ΔRH</th>
-                      <th className="py-3 px-3 font-bold text-right">ΔH</th>
-                      <th className="py-3 px-3 font-bold">OPS</th>
-                      <th className="py-3 px-3 font-bold text-right">Press Akhir</th>
+                  <thead className="bg-[#EAF4FF]/80 text-[#12304A] border-b border-[#CBD5E1]">
+                    <tr>
+                      <th className="py-3 px-3 font-bold">No</th>
+                      <th className="py-3 px-3 font-bold">TGL</th>
+                      <th className="py-3 px-3 font-bold">JAM</th>
+                      <th className="py-3 px-3 font-bold">TAB/PAB</th>
+                      <th className="py-3 px-3 font-bold">TCD/PCD</th>
+                      <th className="py-3 px-3 font-bold">TEKANAN</th>
+                      <th className="py-3 px-3 font-bold">BK / BB</th>
+                      <th className="py-3 px-3 font-bold">RH</th>
+                      <th className="py-3 px-3 font-bold">ANGIN</th>
+                      <th className="py-3 px-3 font-bold">FREK</th>
+                      <th className="py-3 px-3 font-bold">OPS s/d</th>
+                      <th className="py-3 px-3 font-bold">Press</th>
+                      <th className="py-3 px-3 font-bold">KET</th>
                       <th className="py-3 px-3 font-bold">NO TR</th>
                       <th className="py-3 px-3 font-bold">Petugas</th>
                       <th className="py-3 px-3 font-bold">Status</th>
-                      <th className="py-3 px-3 font-bold text-center">Aksi</th>
+                      <th className="py-3 px-3 text-right font-bold">Detail</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
-                    {paginated.map((r) => (
-                      <tr key={r.id} className="hover:bg-[#F5FAFF]">
-                        <td className="py-2.5 px-3 font-mono tabular-nums">
+                  <tbody className="divide-y divide-[#E2E8F0]/80 bg-white font-mono tabular-nums">
+                    {paged.map((r, i) => (
+                      <tr key={r.id} className="hover:bg-[#EAF4FF]/35">
+                        <td className="py-2.5 px-3 text-[#64748B]">
+                          {(page - 1) * PAGE_SIZE + i + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-sans font-semibold text-[#12304A]">
                           {formatUtcDateIndo(r.tanggal, true)}
                         </td>
-                        <td className="py-2.5 px-3 font-mono">{r.jam_utc}</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.pressure.toFixed(1)}
+                        <td className="py-2.5 px-3 font-bold text-[#0057B8]">
+                          {formatJamUtcBadge(r.jam_utc)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.bk.toFixed(1)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.bb.toFixed(1)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.rh}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.arah_angin}°
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.kecepatan_angin}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.frek.toFixed(5)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.delta_t.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.delta_rh.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.delta_h.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono">{r.ops}</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          {r.press_akhir.toFixed(1)}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-semibold text-[#12304A]">
-                          {r.no_tr}
-                        </td>
-                        <td className="py-2.5 px-3">{r.petugas}</td>
+                        <td className="py-2.5 px-3">{r.tab_pab || '-'}</td>
+                        <td className="py-2.5 px-3">{r.tcd_pcd || '-'}</td>
                         <td className="py-2.5 px-3">
+                          {r.pressure !== null ? `${r.pressure.toFixed(1)} hPa` : '-'}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {r.bk !== null ? r.bk.toFixed(1) : '-'} /{' '}
+                          {r.bb !== null ? r.bb.toFixed(1) : '-'}
+                        </td>
+                        <td className="py-2.5 px-3">{r.rh !== null ? `${r.rh}%` : '-'}</td>
+                        <td className="py-2.5 px-3">
+                          {r.arah_angin !== null ? `${r.arah_angin}°` : '-'} /{' '}
+                          {r.kecepatan_angin !== null ? `${r.kecepatan_angin}kt` : '-'}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {r.frek !== null ? r.frek.toFixed(5) : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-bold">{r.ops || '-'}</td>
+                        <td className="py-2.5 px-3">
+                          {r.press_akhir !== null ? r.press_akhir.toFixed(1) : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-sans font-semibold">{r.keterangan || '-'}</td>
+                        <td className="py-2.5 px-3 font-bold text-[#12304A]">
+                          {r.no_tr || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-sans">{r.petugas || '-'}</td>
+                        <td className="py-2.5 px-3 font-sans">
                           <StatusBadge status={r.status} />
                         </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setDetailRecord(r)}
-                              className="p-1.5 rounded-lg text-[#0057B8] hover:bg-[#EAF4FF] cursor-pointer"
-                              title="Detail"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingRecord(r);
-                                setStepperOpen(true);
-                              }}
-                              className="p-1.5 rounded-lg text-[#12304A] hover:bg-[#EAF4FF] cursor-pointer"
-                              title="Edit"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(r)}
-                              className="p-1.5 rounded-lg text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
-                              title="Hapus"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                        <td className="py-2.5 px-3 text-right font-sans">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-[#0057B8]"
+                            onClick={() => setDetailRecord(r)}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -400,26 +405,33 @@ export function DataRasonPage() {
                 </table>
               </div>
 
-              <div className="flex items-center justify-between pt-4 text-xs text-[#64748B]">
-                <span className="font-mono tabular-nums">
-                  Halaman {page} dari {totalPages}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-t border-[#E2E8F0] text-xs text-[#64748B]">
+                <span>
+                  Menampilkan{' '}
+                  <strong className="text-[#12304A]">{paged.length}</strong> dari{' '}
+                  <strong className="text-[#12304A]">{filtered.length}</strong> data
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={page <= 1}
-                    onClick={() => setPage((p) => p - 1)}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    Sebelumnya
+                    <ChevronLeft className="h-4 w-4" />
+                    <span>Sebelumnya</span>
                   </Button>
+                  <span className="font-mono">
+                    {page} / {totalPages}
+                  </span>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={page >= totalPages}
-                    onClick={() => setPage((p) => p + 1)}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   >
-                    Berikutnya
+                    <span>Berikutnya</span>
+                    <ChevronRight className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
@@ -428,45 +440,13 @@ export function DataRasonPage() {
         </CardContent>
       </Card>
 
-      <RasonStepperModal
-        open={stepperOpen}
-        onOpenChange={setStepperOpen}
-        editingRecord={editingRecord}
-        onSaved={loadData}
-      />
-
       <RasonDetailModal
         record={detailRecord}
         open={Boolean(detailRecord)}
-        onOpenChange={(o) => !o && setDetailRecord(null)}
+        onOpenChange={(open) => {
+          if (!open) setDetailRecord(null);
+        }}
       />
-
-      <Dialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(o) => !o && setDeleteTarget(null)}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Konfirmasi Hapus Data</DialogTitle>
-            <DialogDescription>
-              Apakah Anda yakin ingin menghapus data RASON{' '}
-              <strong className="text-[#12304A]">
-                {deleteTarget?.tanggal} ({deleteTarget?.jam_utc}) —{' '}
-                {deleteTarget?.no_tr}
-              </strong>
-              ?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              Batal
-            </Button>
-            <Button variant="destructive" onClick={handleConfirmDelete}>
-              Hapus Permanen
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

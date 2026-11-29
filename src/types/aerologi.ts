@@ -1,6 +1,8 @@
 export type UserRole = 'ADMIN' | 'TEKNISI';
 
-export type JamUtc = '00 UTC' | '12 UTC';
+export type RasonJam = '00' | '12';
+export type PibalJam = '06' | '18';
+export type JamUtc = RasonJam | PibalJam;
 
 export type ObservationStatus = 'Completed' | 'Pending' | 'Trouble';
 
@@ -34,57 +36,54 @@ export interface AuthSession {
 export interface RasonObservation {
   id: string;
   tanggal: string; // YYYY-MM-DD (UTC, tidak pernah dikonversi ke WIB)
-  jam_utc: JamUtc;
+  jam_utc: RasonJam; // '00' | '12'
   // Monitoring Harian
-  tab_pab: string;
-  tcd_pcd: string;
-  b_putih: string;
-  trf: string;
-  parasut: string;
-  ket_harian: string;
-  pressure: number; // TEKANAN hPa (1005 - 1012 normal)
-  bk: number; // Bola Kering (°C, 22 - 32)
-  bb: number; // Bola Basah (°C, 22 - 32)
-  rh: number; // Relative Humidity (%, 60 - 98)
-  arah_angin: number; // ARAH Derajat (0 - 360)
-  kecepatan_angin: number; // KEC Knot (0 - 15)
-  awan_l: string;
-  awan_m: string;
-  awan_h: string;
-  present_weather: string;
+  tab_pab: string; // format jj.mm.dd
+  tcd_pcd: string; // format jj.mm.dd
+  b_putih: number; // angka bulat >= 0
+  trf: number; // angka bulat >= 0
+  parasut: number; // angka bulat >= 0
+  ket_harian: string; // teks, boleh kosong
+  pressure: number | null; // TEKANAN hPa (1 desimal, 900-1100)
+  bk: number | null; // Bola Kering (°C, 1 desimal)
+  bb: number | null; // Bola Basah (°C, 1 desimal)
+  rh: number | null; // Relative Humidity (%, 0-100)
+  arah_angin: number | null; // ARAH Derajat (0-360)
+  kecepatan_angin: number | null; // KEC Knot
+  awan_l: string; // e.g. 3CuSc, /, -
+  awan_m: string; // e.g. 2As, /, -
+  awan_h: string; // e.g. 1Ci, /, -
+  present_weather: string; // kode angka e.g. 1, 2, 3, 21, 60, 61, 63, 96
   // Monitoring Balon RASON
-  frek: number; // FREK MHz (~403.10024)
-  delta_t: number; // ΔT °C
-  delta_rh: number; // ΔRH %
-  delta_h: number; // ΔH gpm
-  ops: string; // OPS s/d mis. "s/d 98603"
-  press_akhir: number; // Press hPa atas, mis. 11.7
-  no_tr: string; // Kode fiktif, mis. "TR-DEMO-1001"
+  frek: number | null; // FREK MHz (5 desimal, e.g. 403.10024)
+  delta_t: number | null; // ΔT (2 desimal, boleh negatif)
+  delta_rh: number | null; // ΔRH (1 desimal)
+  delta_h: number | null; // ΔH (1 desimal, boleh negatif)
+  ops: string; // OPS s/d angka bulat (ft) atau 'NIL'
+  press_akhir: number | null; // Press (hPa, 1 desimal, boleh null jika OPS='NIL')
+  keterangan: string; // KET kode teks dropdown (I.P, M.T, N.S, dll.)
+  no_tr: string; // 7 digit angka unik
   foto_no_tr?: UploadedMedia | null;
-  petugas: string; // "Petugas A" | "Petugas B" | "Petugas C"
+  petugas: string; // format Nama1/Nama2
   status: ObservationStatus;
   status_data: DataCompletenessStatus;
-  keterangan: string; // KET Balon RASON
   is_outlier?: boolean;
-}
-
-export interface PibalDynamicParam {
-  id: string;
-  nama: string; // Berlabel demo generik / menyesuaikan kolom Excel
-  nilai: string;
 }
 
 export interface PibalObservation {
   id: string;
   tanggal: string; // YYYY-MM-DD (UTC)
-  jam_utc: JamUtc;
+  jam_utc: PibalJam; // '06' | '18'
+  b_merah: number; // FASILITAS -> B.MERAH (angka bulat >= 0)
+  lampion: number; // FASILITAS -> LAMPION (angka bulat >= 0)
+  ops: string; // OPS s/d angka bulat (ft) atau 'NIL'
+  ket_kode: string; // KET kode teks dropdown (LIC, RA, BB, MLC, LL, dll.)
+  bmkg_soft: string; // BMKG Soft waktu format jj.mm.dd
+  petugas: string; // satu nama
+  keterangan: string; // KET (catatan), teks bebas boleh kosong
+  dokumen_lampiran?: UploadedMedia | null;
   status: ObservationStatus;
   status_data: DataCompletenessStatus;
-  petugas: string;
-  keterangan: string;
-  dokumen: string;
-  dokumen_lampiran?: UploadedMedia | null;
-  parameter_dinamis: PibalDynamicParam[];
 }
 
 export interface ActivityLog {
@@ -159,7 +158,7 @@ export interface ClusterProfile {
 export interface ClusteredRow {
   rason_id: string;
   tanggal: string;
-  jam_utc: JamUtc;
+  jam_utc: RasonJam;
   pressure: number;
   temperature: number;
   rh: number;
@@ -196,12 +195,30 @@ export interface MiningWorkspaceState {
   clustering: MiningClusteringResult | null;
 }
 
+export interface SignatoryPair {
+  kiri_jabatan: string;
+  kiri_nama: string;
+  kiri_nip: string;
+  kanan_jabatan: string;
+  kanan_nama: string;
+  kanan_nip: string;
+}
+
 export interface StationSettings {
+  nama_instansi: string;
   nama_stasiun: string;
   kode_wmo: string;
   lokasi: string;
+  alamat_stasiun: string;
+  telepon_fax: string;
+  email_stasiun: string;
   elevasi_m: number;
   ambang_iqr: number;
   default_k: number;
   petugas_daftar: string[];
+  ket_rason_opsi: string[];
+  ket_pibal_opsi: string[];
+  ttd_rason: SignatoryPair;
+  ttd_pibal: SignatoryPair;
+  ttd_gabungan: SignatoryPair;
 }

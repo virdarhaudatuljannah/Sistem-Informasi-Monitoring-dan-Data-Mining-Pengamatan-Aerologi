@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, Plus, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { FileText, Plus, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import {
@@ -11,32 +11,34 @@ import {
   DialogTitle,
 } from '@/src/components/ui/dialog';
 import { Input, Label, SelectNative, Textarea } from '@/src/components/ui/input';
+import { StatusBadge } from '@/src/components/ui/status-badge';
 import { useAuth } from '@/src/context/AuthContext';
-import { getTodayUtcDateString } from '@/src/lib/utils';
+import { validatePibalRow } from '@/src/lib/aerologiValidation';
+import { cn, getTodayUtcDateString } from '@/src/lib/utils';
 import { activityService } from '@/src/services/activityService';
 import { pibalService } from '@/src/services/pibalService';
+import { settingsService } from '@/src/services/settingsService';
 import {
-  JamUtc,
-  ObservationStatus,
+  PibalJam,
   PibalObservation,
   UploadedMedia,
 } from '@/src/types/aerologi';
 
-const MAX_DOC_BYTES = 3 * 1024 * 1024; // 3 MB
+const MAX_DOC_BYTES = 3 * 1024 * 1024;
 
 const createEmptyPibal = (): Omit<PibalObservation, 'id'> => ({
   tanggal: getTodayUtcDateString(),
-  jam_utc: '00 UTC',
+  jam_utc: '06',
+  b_merah: 1,
+  lampion: 0,
+  ops: '16500',
+  ket_kode: 'LIC',
+  bmkg_soft: '06.10.00',
+  petugas: 'Petugas B',
+  keterangan: '',
+  dokumen_lampiran: null,
   status: 'Completed',
   status_data: 'Lengkap',
-  petugas: 'Petugas B',
-  keterangan: 'Pengamatan balon pilot (data demo).',
-  dokumen: `PIBAL_DEMO_${getTodayUtcDateString().replace(/-/g, '')}_00Z.pdf`,
-  dokumen_lampiran: null,
-  parameter_dinamis: [
-    { id: `pd-${Date.now()}-1`, nama: 'Parameter Demo 1', nilai: '24.0' },
-    { id: `pd-${Date.now()}-2`, nama: 'Parameter Demo 2', nilai: '150' },
-  ],
 });
 
 export function PibalFormModal({
@@ -52,54 +54,39 @@ export function PibalFormModal({
 }) {
   const { user } = useAuth();
   const [form, setForm] = useState<Omit<PibalObservation, 'id'>>(createEmptyPibal);
+  const [ketOptions, setKetOptions] = useState<string[]>([
+    'LIC',
+    'RA',
+    'BB',
+    'MLC',
+    'LL',
+  ]);
+  const [newKet, setNewKet] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
+      setNewKet('');
+      settingsService.get().then((st) => setKetOptions(st.ket_pibal_opsi));
       if (editingRecord) {
         const { id: _id, ...rest } = editingRecord;
-        setForm({
-          ...rest,
-          parameter_dinamis: rest.parameter_dinamis.map((p) => ({ ...p })),
-        });
+        setForm({ ...rest });
       } else {
         setForm(createEmptyPibal());
       }
     }
   }, [open, editingRecord]);
 
-  const addDynamicParam = () => {
-    setForm((prev) => ({
-      ...prev,
-      parameter_dinamis: [
-        ...prev.parameter_dinamis,
-        {
-          id: `pd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          nama: `Parameter Demo ${prev.parameter_dinamis.length + 1}`,
-          nilai: '',
-        },
-      ],
-    }));
-  };
+  const validation = useMemo(() => validatePibalRow(form), [form]);
 
-  const removeDynamicParam = (paramId: string) => {
-    setForm((prev) => ({
-      ...prev,
-      parameter_dinamis: prev.parameter_dinamis.filter((p) => p.id !== paramId),
-    }));
-  };
-
-  const updateDynamicParam = (
-    paramId: string,
-    field: 'nama' | 'nilai',
-    val: string
-  ) => {
-    setForm((prev) => ({
-      ...prev,
-      parameter_dinamis: prev.parameter_dinamis.map((p) =>
-        p.id === paramId ? { ...p, [field]: val } : p
-      ),
-    }));
+  const handleAddKet = async () => {
+    const clean = newKet.trim().toUpperCase();
+    if (!clean) return;
+    const updated = await settingsService.addKetOption('pibal', clean);
+    setKetOptions(updated.ket_pibal_opsi);
+    setForm((prev) => ({ ...prev, ket_kode: clean }));
+    setNewKet('');
+    toast.success(`Kode KET PIBAL "${clean}" ditambahkan.`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -131,30 +118,31 @@ export function PibalFormModal({
         size: file.size,
         dataUrl: String(reader.result ?? ''),
       };
-      setForm((prev) => ({
-        ...prev,
-        dokumen: file.name,
-        dokumen_lampiran: media,
-      }));
+      setForm((prev) => ({ ...prev, dokumen_lampiran: media }));
     };
     reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.tanggal || !form.petugas.trim()) {
+    if (!form.tanggal) {
       toast.error('Data belum lengkap.');
+      return;
+    }
+    if (validation.errorMessages.length > 0) {
+      toast.error(validation.errorMessages[0]);
       return;
     }
 
     setSaving(true);
     toast.info('Data sedang diproses.');
     try {
-      const status_data =
-        form.status === 'Pending' || form.parameter_dinamis.length === 0
-          ? 'Belum Lengkap'
-          : 'Lengkap';
-      const payload = { ...form, status_data } as Omit<PibalObservation, 'id'>;
+      const payload: Omit<PibalObservation, 'id'> = {
+        ...form,
+        ops: form.ops.trim().toUpperCase(),
+        status: validation.status,
+        status_data: validation.status_data,
+      };
 
       if (editingRecord) {
         await pibalService.update(editingRecord.id, payload);
@@ -164,7 +152,7 @@ export function PibalFormModal({
             role: user.role,
             modul: 'Monitoring PIBAL',
             aksi: 'Edit Pengamatan PIBAL',
-            detail: `Memperbarui PIBAL ${payload.tanggal} ${payload.jam_utc} (${payload.status}).`,
+            detail: `Memperbarui PIBAL ${payload.tanggal} ${payload.jam_utc} UTC (${payload.status}).`,
           });
         }
       } else {
@@ -175,7 +163,7 @@ export function PibalFormModal({
             role: user.role,
             modul: 'Monitoring PIBAL',
             aksi: 'Tambah Pengamatan PIBAL',
-            detail: `Menambah PIBAL ${payload.tanggal} ${payload.jam_utc} oleh ${payload.petugas}.`,
+            detail: `Menambah PIBAL ${payload.tanggal} ${payload.jam_utc} UTC oleh ${payload.petugas}.`,
           });
         }
       }
@@ -193,20 +181,23 @@ export function PibalFormModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>
-            {editingRecord
-              ? 'Edit Pengamatan PIBAL'
-              : 'Tambah Pengamatan PIBAL'}
+          <DialogTitle className="flex items-center gap-2.5">
+            <span>
+              {editingRecord
+                ? 'Edit Pengamatan PIBAL'
+                : 'Tambah Pengamatan PIBAL'}
+            </span>
+            <StatusBadge status={validation.status} />
           </DialogTitle>
           <DialogDescription>
-            Modul PIBAL berdiri sendiri dengan parameter pengamatan dinamis yang mudah disesuaikan.
+            Format pengamatan PIBAL Stasiun Meteorologi Kelas II Minangkabau (06 &amp; 18 UTC).
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
-              <Label>Tanggal (UTC)</Label>
+              <Label>TGL (UTC)</Label>
               <Input
                 type="date"
                 value={form.tanggal}
@@ -215,112 +206,155 @@ export function PibalFormModal({
               />
             </div>
             <div className="space-y-1">
-              <Label>Jam UTC</Label>
+              <Label>JAM (UTC)</Label>
               <SelectNative
                 value={form.jam_utc}
-                onChange={(e) =>
-                  setForm({ ...form, jam_utc: e.target.value as JamUtc })
-                }
+                onChange={(e) => {
+                  const nextJam = e.target.value as PibalJam;
+                  setForm({
+                    ...form,
+                    jam_utc: nextJam,
+                    lampion: editingRecord ? form.lampion : nextJam === '18' ? 1 : 0,
+                  });
+                }}
               >
-                <option value="00 UTC">00 UTC</option>
-                <option value="12 UTC">12 UTC</option>
+                <option value="06">06</option>
+                <option value="18">18</option>
               </SelectNative>
             </div>
             <div className="space-y-1">
-              <Label>Status</Label>
-              <SelectNative
-                value={form.status}
+              <Label>PETUGAS (Satu Nama)</Label>
+              <Input
+                value={form.petugas}
+                placeholder="Petugas B"
+                onChange={(e) => setForm({ ...form, petugas: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <Label>FASILITAS · B.MERAH</Label>
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={form.b_merah}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    status: e.target.value as ObservationStatus,
+                    b_merah: Math.max(0, parseInt(e.target.value || '0', 10)),
                   })
                 }
-              >
-                <option value="Completed">Completed</option>
-                <option value="Pending">Pending</option>
-                <option value="Trouble">Trouble</option>
-              </SelectNative>
+                className="font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>FASILITAS · LAMPION</Label>
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={form.lampion}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    lampion: Math.max(0, parseInt(e.target.value || '0', 10)),
+                  })
+                }
+                className="font-mono"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>OPS s/d (ft / NIL)</Label>
+              <Input
+                value={form.ops}
+                placeholder="16500 atau NIL"
+                onChange={(e) => setForm({ ...form, ops: e.target.value })}
+                className={cn(
+                  'font-mono',
+                  validation.cellErrors.ops && 'border-[#DC2626]'
+                )}
+              />
+              {validation.cellErrors.ops && (
+                <p className="text-[11px] text-[#DC2626]">
+                  {validation.cellErrors.ops}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label>BMKG Soft (jj.mm.dd)</Label>
+              <Input
+                value={form.bmkg_soft}
+                placeholder="06.05.00"
+                onChange={(e) =>
+                  setForm({ ...form, bmkg_soft: e.target.value })
+                }
+                className={cn(
+                  'font-mono',
+                  validation.cellErrors.bmkg_soft && 'border-[#DC2626]'
+                )}
+              />
+              {validation.cellErrors.bmkg_soft && (
+                <p className="text-[11px] text-[#DC2626]">
+                  {validation.cellErrors.bmkg_soft}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label>Petugas</Label>
+              <Label>KET (Kode Pengamatan)</Label>
               <SelectNative
-                value={form.petugas}
-                onChange={(e) => setForm({ ...form, petugas: e.target.value })}
+                value={form.ket_kode}
+                onChange={(e) => setForm({ ...form, ket_kode: e.target.value })}
               >
-                <option value="Petugas A">Petugas A</option>
-                <option value="Petugas B">Petugas B</option>
-                <option value="Petugas C">Petugas C</option>
+                <option value="">-- Pilih Kode --</option>
+                {ketOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+                {form.ket_kode && !ketOptions.includes(form.ket_kode) && (
+                  <option value={form.ket_kode}>{form.ket_kode}</option>
+                )}
               </SelectNative>
+              <div className="flex items-center gap-1.5 pt-1">
+                <Input
+                  value={newKet}
+                  onChange={(e) => setNewKet(e.target.value)}
+                  placeholder="Tambah kode baru..."
+                  className="h-8 text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 px-2"
+                  onClick={handleAddKet}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
+
             <div className="space-y-1">
-              <Label>Nama Dokumen</Label>
-              <Input
-                value={form.dokumen}
-                onChange={(e) => setForm({ ...form, dokumen: e.target.value })}
-                placeholder="Nama berkas referensi..."
+              <Label>KET (Catatan Bebas · Opsional)</Label>
+              <Textarea
+                value={form.keterangan}
+                placeholder="Misal: Banyak awan rendah (boleh kosong)"
+                onChange={(e) =>
+                  setForm({ ...form, keterangan: e.target.value })
+                }
+                className="min-h-[76px]"
               />
             </div>
           </div>
 
-          {/* Parameter Dinamis */}
-          <div className="space-y-2 rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF]/70 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <Label>Parameter Pengamatan Dinamis (Label Demo)</Label>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={addDynamicParam}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Tambah Baris</span>
-              </Button>
-            </div>
-
-            {form.parameter_dinamis.length === 0 ? (
-              <p className="text-xs text-[#64748B] py-2">
-                Belum ada parameter ditambahkan.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {form.parameter_dinamis.map((param) => (
-                  <div key={param.id} className="flex items-center gap-2">
-                    <Input
-                      value={param.nama}
-                      onChange={(e) =>
-                        updateDynamicParam(param.id, 'nama', e.target.value)
-                      }
-                      placeholder="Nama kolom / parameter"
-                    />
-                    <Input
-                      value={param.nilai}
-                      onChange={(e) =>
-                        updateDynamicParam(param.id, 'nilai', e.target.value)
-                      }
-                      placeholder="Nilai"
-                      className="w-40 font-mono"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeDynamicParam(param.id)}
-                      className="p-2 rounded-lg text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
-                      aria-label="Hapus baris parameter"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           {/* Upload Dokumen / Foto Opsional */}
           <div className="space-y-1.5">
-            <Label>Dokumen / Foto Opsional (JPG, JPEG, PNG, PDF · Maks. 3 MB)</Label>
+            <Label>Lampiran Foto / Dokumen Opsional (JPG, JPEG, PNG, PDF · Maks. 3 MB)</Label>
             {form.dokumen_lampiran ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -357,9 +391,9 @@ export function PibalFormModal({
                 </Button>
               </div>
             ) : (
-              <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#0057B8]/30 bg-[#F5FAFF] p-3.5 text-xs font-semibold text-[#0057B8] hover:border-[#0057B8] cursor-pointer">
+              <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#0057B8]/30 bg-[#F5FAFF] p-3 text-xs font-semibold text-[#0057B8] hover:border-[#0057B8] cursor-pointer">
                 <Upload className="h-4 w-4" />
-                <span>Unggah Dokumen atau Foto Opsional</span>
+                <span>Unggah Lampiran Opsional</span>
                 <input
                   type="file"
                   accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
@@ -368,14 +402,6 @@ export function PibalFormModal({
                 />
               </label>
             )}
-          </div>
-
-          <div className="space-y-1">
-            <Label>Keterangan</Label>
-            <Textarea
-              value={form.keterangan}
-              onChange={(e) => setForm({ ...form, keterangan: e.target.value })}
-            />
           </div>
 
           <DialogFooter>

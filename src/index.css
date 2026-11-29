@@ -38,15 +38,37 @@
   background-size: 420px 260px;
 }
 
+@page landscapePage {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@page portraitPage {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
 @media print {
   .no-print {
     display: none !important;
   }
   body {
     background: #FFFFFF !important;
+    font-size: 10px;
   }
   .print-only-container {
     box-shadow: none !important;
     border: none !important;
+    padding: 0 !important;
+  }
+  .print-landscape {
+    page: landscapePage;
+  }
+  .print-portrait {
+    page: portraitPage;
+  }
+  .print-page-break {
+    break-after: page;
+    page-break-after: always;
   }
 }

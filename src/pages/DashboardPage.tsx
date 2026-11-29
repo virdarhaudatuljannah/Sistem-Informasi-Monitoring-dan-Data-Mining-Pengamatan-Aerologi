@@ -40,7 +40,6 @@ export function DashboardPage() {
         rasonService.list(),
         pibalService.list(),
       ]);
-      await new Promise((r) => setTimeout(r, 220));
       if (active) {
         setRasonList(rason);
         setPibalList(pibal);
@@ -58,67 +57,56 @@ export function DashboardPage() {
 
   const stats = useMemo(() => {
     const allObs = [...rasonList, ...pibalList];
-    const totalRason = rasonList.length;
-    const totalPibal = pibalList.length;
-    const count00Utc = allObs.filter((o) => o.jam_utc === '00 UTC').length;
-    const count12Utc = allObs.filter((o) => o.jam_utc === '12 UTC').length;
-    const bulanIni = allObs.filter((o) =>
-      o.tanggal.startsWith(currentMonthPrefix)
-    ).length;
-    const dataNormal = allObs.filter((o) => o.status === 'Completed').length;
-    const dataTrouble = allObs.filter((o) => o.status === 'Trouble').length;
-
     return {
-      totalRason,
-      totalPibal,
-      count00Utc,
-      count12Utc,
-      bulanIni,
-      dataNormal,
-      dataTrouble,
+      totalRason: rasonList.length,
+      totalPibal: pibalList.length,
+      rason00: rasonList.filter((r) => r.jam_utc === '00').length,
+      rason12: rasonList.filter((r) => r.jam_utc === '12').length,
+      pibal06: pibalList.filter((p) => p.jam_utc === '06').length,
+      pibal18: pibalList.filter((p) => p.jam_utc === '18').length,
+      bulanIni: allObs.filter((o) => o.tanggal.startsWith(currentMonthPrefix)).length,
+      dataNormal: allObs.filter((o) => o.status === 'Completed').length,
+      dataTrouble: allObs.filter((o) => o.status === 'Trouble').length,
     };
   }, [rasonList, pibalList, currentMonthPrefix]);
 
   const todayMonitoring = useMemo(() => {
-    const findStatus = (
-      list: Array<{
+    const findSlot = <
+      T extends {
         tanggal: string;
         jam_utc: string;
         status: ObservationStatus;
         petugas: string;
         keterangan: string;
-      }>,
-      jam: '00 UTC' | '12 UTC'
-    ) => {
-      return (
-        list.find((item) => item.tanggal === todayUtc && item.jam_utc === jam) ??
-        null
-      );
-    };
+      },
+    >(
+      list: T[],
+      jam: string
+    ) => list.find((item) => item.tanggal === todayUtc && item.jam_utc === jam) ?? null;
 
     return [
       {
         label: 'RASON 00 UTC',
         jenis: 'Radiosonde',
-        record: findStatus(rasonList, '00 UTC'),
+        record: findSlot(rasonList, '00'),
         to: '/monitoring/rason',
       },
       {
         label: 'RASON 12 UTC',
         jenis: 'Radiosonde',
-        record: findStatus(rasonList, '12 UTC'),
+        record: findSlot(rasonList, '12'),
         to: '/monitoring/rason',
       },
       {
-        label: 'PIBAL 00 UTC',
+        label: 'PIBAL 06 UTC',
         jenis: 'Pilot Balon',
-        record: findStatus(pibalList, '00 UTC'),
+        record: findSlot(pibalList, '06'),
         to: '/monitoring/pibal',
       },
       {
-        label: 'PIBAL 12 UTC',
+        label: 'PIBAL 18 UTC',
         jenis: 'Pilot Balon',
-        record: findStatus(pibalList, '12 UTC'),
+        record: findSlot(pibalList, '18'),
         to: '/monitoring/pibal',
       },
     ];
@@ -131,14 +119,10 @@ export function DashboardPage() {
           <Skeleton className="h-8 w-80" />
           <Skeleton className="h-4 w-96" />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 7 }).map((_, i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 9 }).map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-[24px]" />
           ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <Skeleton className="h-72 rounded-[24px] lg:col-span-8" />
-          <Skeleton className="h-72 rounded-[24px] lg:col-span-4" />
         </div>
       </div>
     );
@@ -146,7 +130,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-7">
-      {/* Header Judul Dashboard */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-[#12304A]">
@@ -164,13 +147,13 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* 7 KARTU STATISTIK */}
+      {/* 9 KARTU STATISTIK */}
       <section>
         <SectionTitle
           title="RINGKASAN STATISTIK PENGAMATAN"
-          infoText="Seluruh angka statistik dihitung langsung dari data RASON dan PIBAL pada penyimpanan aktif."
+          infoText="Statistik RASON (00 & 12 UTC) dan PIBAL (06 & 18 UTC) dari penyimpanan aktif."
         />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <Card>
             <CardContent className="p-5 flex items-center justify-between gap-3">
               <div>
@@ -207,10 +190,58 @@ export function DashboardPage() {
             <CardContent className="p-5 flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-[#64748B]">
-                  Pengamatan 00 UTC
+                  Data Bulan Ini
                 </p>
                 <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
-                  {stats.count00Utc}
+                  {stats.bulanIni}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0057B8]">
+                <Calendar className="h-5 w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#64748B]">
+                  RASON 00 UTC
+                </p>
+                <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
+                  {stats.rason00}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0057B8]/10 text-[#0057B8]">
+                <Clock className="h-5 w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#64748B]">
+                  RASON 12 UTC
+                </p>
+                <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
+                  {stats.rason12}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1677C8]/12 text-[#1677C8]">
+                <Clock className="h-5 w-5" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#64748B]">
+                  PIBAL 06 UTC
+                </p>
+                <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
+                  {stats.pibal06}
                 </p>
               </div>
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0EA5E9]/12 text-[#0EA5E9]">
@@ -223,30 +254,14 @@ export function DashboardPage() {
             <CardContent className="p-5 flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-[#64748B]">
-                  Pengamatan 12 UTC
+                  PIBAL 18 UTC
                 </p>
                 <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
-                  {stats.count12Utc}
+                  {stats.pibal18}
                 </p>
               </div>
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0EA5E9]/12 text-[#0057B8]">
                 <Clock className="h-5 w-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-[#64748B]">
-                  Data Bulan Ini
-                </p>
-                <p className="mt-1.5 font-mono text-3xl font-extrabold text-[#12304A] tabular-nums">
-                  {stats.bulanIni}
-                </p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0057B8]">
-                <Calendar className="h-5 w-5" />
               </div>
             </CardContent>
           </Card>
@@ -291,7 +306,7 @@ export function DashboardPage() {
           <CardHeader className="pb-2">
             <SectionTitle
               title="STATUS MONITORING HARI INI (UTC)"
-              infoText="Status operasional jadwal 00 UTC dan 12 UTC untuk hari ini."
+              infoText="Status operasional jadwal RASON (00 & 12 UTC) dan PIBAL (06 & 18 UTC) hari ini."
               rightSlot={
                 <span className="text-xs font-mono font-semibold text-[#0057B8] tabular-nums">
                   {formatUtcDateIndo(todayUtc)}
@@ -313,7 +328,7 @@ export function DashboardPage() {
                     <p className="text-[11px] text-[#64748B] mt-0.5">
                       {slot.jenis} · Petugas:{' '}
                       <span className="font-semibold text-[#1E293B]">
-                        {slot.record?.petugas ?? 'Belum ditetapkan'}
+                        {slot.record?.petugas || 'Belum ditetapkan'}
                       </span>
                     </p>
                   </div>
@@ -322,7 +337,7 @@ export function DashboardPage() {
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]/70">
                   <span className="text-[11px] text-[#64748B] truncate">
-                    {slot.record?.keterangan ?? 'Jadwal pengamatan hari ini.'}
+                    {slot.record?.keterangan || 'Menunggu pencatatan jadwal hari ini.'}
                   </span>
                   <Button
                     variant="link"
@@ -338,7 +353,6 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Kartu Pintasan Lihat Grafik */}
         <Card className="lg:col-span-4 flex flex-col justify-between bg-[#F5FAFF]/90">
           <CardHeader className="pb-2">
             <SectionTitle title="VISUALISASI DATA" />
@@ -352,7 +366,7 @@ export function DashboardPage() {
                 Lihat Grafik
               </h3>
               <p className="text-xs text-[#64748B] leading-relaxed">
-                Seluruh grafik RASON, PIBAL, perbandingan 00/12 UTC, serta visualisasi Data Mining (EDA, Boxplot, Heatmap, dan K-Means) kini terpusat di halaman Grafik dengan filter periode dan ekspor PNG/PDF.
+                Seluruh grafik RASON (termasuk ketinggian, &lt;100mb/&lt;30mb, KET balon, dan pemakaian alat), PIBAL (06 &amp; 18 UTC), serta Data Mining terpusat di halaman Grafik.
               </p>
             </div>
             <Button onClick={() => navigate('/grafik')} className="w-full">

@@ -1,6 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Cpu, FileText, Layers, Radio, Wind } from 'lucide-react';
+import {
+  ArrowRight,
+  Cpu,
+  FileText,
+  Layers,
+  Radio,
+  TrendingUp,
+  Wind,
+} from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { useAuth } from '@/src/context/AuthContext';
@@ -12,19 +20,19 @@ export function LaporanHubPage() {
   const mainCards = [
     {
       title: 'Laporan RASON',
-      desc: 'Rekapitulasi pengamatan Radiosonde mencakup ringkasan Monitoring Harian, Monitoring Balon RASON, status peluncuran, serta ekspor PDF & Excel.',
+      desc: 'Rekapitulasi operasional RASON bulanan (Monitoring Harian & Balon RASON, Pemakaian Alat, kolom lengkap A–AE), pratinjau kop resmi BMKG, cetak landscape, serta ekspor PDF & Excel.',
       icon: <Radio className="h-7 w-7 text-[#0057B8]" />,
       to: '/laporan/rason',
     },
     {
       title: 'Laporan PIBAL',
-      desc: 'Laporan berkala pengamatan Balon Pilot dengan parameter dinamis, dokumen lampiran, petugas jaga, dan filter periode UTC.',
+      desc: 'Laporan bulanan Balon Pilot (06 & 18 UTC) mencakup B.MERAH, LAMPION, OPS s/d, KET, BMKG Soft, PETUGAS, No. Urut, dan total J U M L A H dengan cetak portrait resmi.',
       icon: <Wind className="h-7 w-7 text-[#0EA5E9]" />,
       to: '/laporan/pibal',
     },
     {
       title: 'Laporan PIBAL & RASON',
-      desc: 'Laporan gabungan komparatif status RASON dan PIBAL pada 00 UTC & 12 UTC beserta ringkasan kepatuhan harian stasiun.',
+      desc: 'Laporan gabungan 3 blok (RASON Harian, RASON Balon, PIBAL) yang dapat dipilih semua atau per blok dengan tata letak cetak terstruktur dan ekspor workbook Excel.',
       icon: <Layers className="h-7 w-7 text-[#16A34A]" />,
       to: '/laporan/gabungan',
     },
@@ -37,7 +45,7 @@ export function LaporanHubPage() {
           Pusat Laporan Pengamatan Aerologi
         </h1>
         <p className="text-sm text-[#64748B]">
-          Pratinjau resmi dengan kop BMKG Minangkabau, cetak langsung, serta ekspor PDF dan Excel
+          Pratinjau resmi dengan kop dan penandatangan BMKG Minangkabau, cetak langsung, serta ekspor PDF dan ExcelJS
         </p>
       </div>
 
@@ -69,6 +77,31 @@ export function LaporanHubPage() {
           </Card>
         ))}
       </div>
+
+      <Card>
+        <CardContent className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0057B8]">
+              <TrendingUp className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-[#12304A]">
+                Rekap Ketinggian (Sheet Grafik Ketinggian)
+              </h3>
+              <p className="text-xs text-[#64748B]">
+                Rekapitulasi harian &amp; persentase capaian tekanan (&lt;100mb, &lt;30mb) RASON dan ketinggian (&gt;10000ft, &gt;19000ft) PIBAL per bulan.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => navigate('/laporan/rekap-ketinggian')}
+          >
+            <TrendingUp className="h-4 w-4" />
+            <span>Buka Rekap Ketinggian</span>
+          </Button>
+        </CardContent>
+      </Card>
 
       {isAdmin && (
         <Card>

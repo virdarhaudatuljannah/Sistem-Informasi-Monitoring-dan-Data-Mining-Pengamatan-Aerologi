@@ -22,6 +22,7 @@ import { MonitoringPibalPage } from '@/src/pages/MonitoringPibalPage';
 import { MonitoringRasonPage } from '@/src/pages/MonitoringRasonPage';
 import { MonitoringStatusPage } from '@/src/pages/MonitoringStatusPage';
 import { PengaturanPage } from '@/src/pages/PengaturanPage';
+import { RekapKetinggianPage } from '@/src/pages/RekapKetinggianPage';
 import { RiwayatAktivitasPage } from '@/src/pages/RiwayatAktivitasPage';
 import { EdaPage } from '@/src/pages/mining/EdaPage';
 import { FeatureEngineeringPage } from '@/src/pages/mining/FeatureEngineeringPage';
@@ -128,6 +129,10 @@ export default function App() {
             <Route
               path="/laporan/gabungan"
               element={<LaporanPage mode="gabungan" />}
+            />
+            <Route
+              path="/laporan/rekap-ketinggian"
+              element={<RekapKetinggianPage />}
             />
             <Route
               path="/laporan/data-mining"

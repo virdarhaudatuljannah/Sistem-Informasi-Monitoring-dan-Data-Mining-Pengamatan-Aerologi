@@ -1,7 +1,11 @@
 import * as React from 'react';
 import { cn } from '@/src/lib/utils';
-import { AlertTriangle, CheckCircle2, Clock, Info } from 'lucide-react';
-import { ActivityStatus, ObservationStatus } from '@/src/types/aerologi';
+import { AlertTriangle, CheckCircle2, Clock, FolderOpen, Info } from 'lucide-react';
+import {
+  ActivityStatus,
+  DataCompletenessStatus,
+  ObservationStatus,
+} from '@/src/types/aerologi';
 
 export function Skeleton({
   className,
@@ -125,3 +129,50 @@ export function InfoRowCard({
     </div>
   );
 }
+
+export function DataCompletenessBadge({
+  status,
+}: {
+  status: DataCompletenessStatus;
+}) {
+  if (status === 'Lengkap') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#0057B8]/25 bg-[#EAF4FF] px-2.5 py-1 text-xs font-semibold text-[#0057B8] whitespace-nowrap">
+        <CheckCircle2 className="h-3.5 w-3.5 text-[#0057B8]" />
+        Lengkap
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-2.5 py-1 text-xs font-semibold text-[#B45309] whitespace-nowrap">
+      <Clock className="h-3.5 w-3.5 text-[#F59E0B]" />
+      Belum Lengkap
+    </span>
+  );
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+}: {
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-[16px] border border-dashed border-[#CBD5E1] bg-[#F8FBFF] px-6 py-12 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EAF4FF] text-[#0057B8]">
+        {icon ?? <FolderOpen className="h-6 w-6" />}
+      </div>
+      <h3 className="text-sm font-bold text-[#12304A]">{title}</h3>
+      {description && (
+        <p className="mt-1 max-w-md text-xs text-[#64748B]">{description}</p>
+      )}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+

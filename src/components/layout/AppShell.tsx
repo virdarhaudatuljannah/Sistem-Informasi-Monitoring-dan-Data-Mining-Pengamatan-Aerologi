@@ -190,6 +190,12 @@ const NAV_GROUPS: NavGroup[] = [
         roles: ['ADMIN', 'TEKNISI'],
       },
       {
+        label: 'Rekap Ketinggian',
+        to: '/laporan/rekap-ketinggian',
+        icon: <BarChart3 className="h-4 w-4 shrink-0" />,
+        roles: ['ADMIN', 'TEKNISI'],
+      },
+      {
         label: 'Laporan Data Mining',
         to: '/laporan/data-mining',
         icon: <FileText className="h-4 w-4 shrink-0" />,

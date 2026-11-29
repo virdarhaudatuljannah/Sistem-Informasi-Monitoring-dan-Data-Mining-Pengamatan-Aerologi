@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@/src/components/ui/dialog';
 import { StatusBadge } from '@/src/components/ui/status-badge';
-import { formatUtcDateIndo } from '@/src/lib/utils';
+import { formatJamUtcBadge, formatUtcDateIndo } from '@/src/lib/utils';
 import { PibalObservation } from '@/src/types/aerologi';
 
 export function PibalDetailModal({
@@ -31,19 +31,18 @@ export function PibalDetailModal({
             <StatusBadge status={record.status} />
           </DialogTitle>
           <DialogDescription>
-            Catatan pengamatan balon pilot independen (waktu UTC)
+            Pengamatan Balon Pilot Stasiun Meteorologi Kelas II Minangkabau Padang (waktu UTC)
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Card Ringkasan */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-3.5 flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EAF4FF] text-[#0057B8]">
                 <Calendar className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-[11px] text-[#64748B]">Tanggal (UTC)</p>
+                <p className="text-[11px] text-[#64748B]">TGL (UTC)</p>
                 <p className="font-mono text-xs font-bold text-[#12304A]">
                   {formatUtcDateIndo(record.tanggal)}
                 </p>
@@ -55,9 +54,9 @@ export function PibalDetailModal({
                 <Clock className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-[11px] text-[#64748B]">Jam UTC</p>
+                <p className="text-[11px] text-[#64748B]">JAM UTC</p>
                 <p className="font-mono text-xs font-bold text-[#12304A]">
-                  {record.jam_utc}
+                  {formatJamUtcBadge(record.jam_utc)}
                 </p>
               </div>
             </div>
@@ -67,75 +66,60 @@ export function PibalDetailModal({
                 <User className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-[11px] text-[#64748B]">Petugas</p>
+                <p className="text-[11px] text-[#64748B]">PETUGAS</p>
                 <p className="text-xs font-bold text-[#12304A]">
-                  {record.petugas}
+                  {record.petugas || '-'}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Tabel Parameter Pengamatan Dinamis */}
           <div className="rounded-2xl border border-[#E2E8F0] overflow-hidden">
             <div className="bg-[#EAF4FF]/65 px-4 py-2.5 border-b border-[#E2E8F0]">
               <p className="text-xs font-extrabold uppercase tracking-wider text-[#12304A]">
-                Parameter Pengamatan PIBAL
+                Rincian Operasional PIBAL
               </p>
             </div>
-            {record.parameter_dinamis.length === 0 ? (
-              <p className="p-4 text-xs text-[#64748B]">
-                Tidak ada parameter dinamis tercatat.
-              </p>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F5FAFF]/50">
-                    <th className="py-2 px-4 font-semibold">No</th>
-                    <th className="py-2 px-4 font-semibold">Nama Parameter</th>
-                    <th className="py-2 px-4 font-semibold text-right">Nilai</th>
+            <table className="w-full text-left text-xs">
+              <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
+                {[
+                  ['FASILITAS · B.MERAH', String(record.b_merah)],
+                  ['FASILITAS · LAMPION', String(record.lampion)],
+                  ['OPS s/d', record.ops ? (record.ops === 'NIL' ? 'NIL' : `${record.ops} ft`) : '-'],
+                  ['KET (Kode)', record.ket_kode || '-'],
+                  ['BMKG Soft', record.bmkg_soft || '-'],
+                  ['Status Data', record.status_data],
+                  ['KET (Catatan)', record.keterangan || '-'],
+                ].map(([k, v]) => (
+                  <tr key={k}>
+                    <td className="py-2.5 px-4 font-semibold text-[#64748B] w-48 bg-[#F5FAFF]">
+                      {k}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono text-[#12304A] font-semibold">
+                      {v}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
-                  {record.parameter_dinamis.map((p, idx) => (
-                    <tr key={p.id}>
-                      <td className="py-2 px-4 font-mono text-[#64748B]">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2 px-4 font-semibold text-[#12304A]">
-                        {p.nama}
-                      </td>
-                      <td className="py-2 px-4 text-right font-mono font-bold text-[#0057B8]">
-                        {p.nilai}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                ))}
+              </tbody>
+            </table>
           </div>
 
-          {/* Keterangan & Dokumen */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 space-y-1 text-xs">
-              <p className="font-bold text-[#12304A]">Keterangan</p>
-              <p className="text-[#64748B]">{record.keterangan}</p>
-            </div>
+          {record.dokumen_lampiran && (
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 space-y-2 text-xs">
-              <p className="font-bold text-[#12304A]">Dokumen</p>
+              <p className="font-bold text-[#12304A]">Lampiran</p>
               <p className="font-mono text-[#0057B8] flex items-center gap-1.5">
                 <FileText className="h-4 w-4 shrink-0" />
-                <span className="truncate">{record.dokumen || '-'}</span>
+                <span className="truncate">{record.dokumen_lampiran.name}</span>
               </p>
-              {record.dokumen_lampiran &&
-                record.dokumen_lampiran.type.startsWith('image/') && (
-                  <img
-                    src={record.dokumen_lampiran.dataUrl}
-                    alt={record.dokumen_lampiran.name}
-                    className="max-h-40 rounded-xl border border-[#E2E8F0] object-contain"
-                  />
-                )}
+              {record.dokumen_lampiran.type.startsWith('image/') && (
+                <img
+                  src={record.dokumen_lampiran.dataUrl}
+                  alt={record.dokumen_lampiran.name}
+                  className="max-h-48 rounded-xl border border-[#E2E8F0] object-contain"
+                />
+              )}
             </div>
-          </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

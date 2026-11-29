@@ -1,512 +1,615 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Printer,
-} from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { BmkgLogo } from '@/src/components/brand/BmkgLogo';
 import { Button } from '@/src/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/src/components/ui/card';
 import { Input, Label, SelectNative } from '@/src/components/ui/input';
+import { EmptyState, Skeleton, StatusBadge } from '@/src/components/ui/status-badge';
 import {
-  SectionTitle,
-  Skeleton,
-  StatusBadge,
-} from '@/src/components/ui/status-badge';
+  exportGabunganWorkbookExcel,
+  exportPibalWorkbookExcel,
+  exportRasonWorkbookExcel,
+} from '@/src/lib/excelExport';
 import { exportBmkgPdf } from '@/src/lib/pdfExport';
 import {
+  BULAN_ID,
+  cn,
   exportToExcel,
+  formatBulanTahunUpper,
+  formatJamUtcBadge,
   formatUtcDateIndo,
+  formatUtcDateNumeric,
+  formatUtcIsoToDisplay,
   getTodayUtcDateString,
-  shiftUtcDate,
 } from '@/src/lib/utils';
-import { ALL_MINING_FEATURES, miningService } from '@/src/services/miningService';
+import { miningService } from '@/src/services/miningService';
 import { pibalService } from '@/src/services/pibalService';
 import { rasonService } from '@/src/services/rasonService';
+import { settingsService } from '@/src/services/settingsService';
 import {
-  MiningClusteringResult,
-  MiningPreprocessingResult,
+  ObservationStatus,
   PibalObservation,
   RasonObservation,
+  SignatoryPair,
+  StationSettings,
 } from '@/src/types/aerologi';
 
 export type LaporanMode = 'rason' | 'pibal' | 'gabungan' | 'data-mining';
+type GabunganBlock = 'ALL' | 'RASON_HARIAN' | 'RASON_BALON' | 'PIBAL';
 
-const TITLES: Record<LaporanMode, { title: string; subtitle: string }> = {
+const MODE_META: Record<LaporanMode, { title: string; subtitle: string }> = {
   rason: {
-    title: 'Laporan RASON',
-    subtitle: 'Rekapitulasi Pengamatan Radiosonde (00 UTC & 12 UTC)',
+    title: 'LAPORAN MONITORING OPERASIONAL RASON',
+    subtitle:
+      'Format Lembar Kerja RASON (Monitoring Harian & Monitoring Balon RASON — 00 & 12 UTC)',
   },
   pibal: {
-    title: 'Laporan PIBAL',
-    subtitle: 'Rekapitulasi Pengamatan Balon Pilot dengan Parameter Dinamis',
+    title: 'LAPORAN MONITORING OPERASIONAL PIBAL',
+    subtitle: 'Format Lembar Kerja PIBAL (Balon Pilot — 06 & 18 UTC)',
   },
   gabungan: {
-    title: 'Laporan PIBAL & RASON',
-    subtitle: 'Ringkasan Terpadu Status Pengamatan Harian Aerologi',
+    title: 'LAPORAN GABUNGAN PIBAL & RASON',
+    subtitle: 'Format 3 Blok: RASON Harian, RASON Balon, dan PIBAL',
   },
   'data-mining': {
-    title: 'Laporan Data Mining',
-    subtitle: 'Ringkasan Hasil Pengelompokan K-Means Data Pengamatan RASON',
+    title: 'LAPORAN ANALISIS DATA MINING (K-MEANS CLUSTERING RASON)',
+    subtitle: 'Ringkasan Preprocessing, Parameter Clustering, dan Profil Cluster',
   },
 };
 
+function KopHeader({
+  settings,
+  reportTitle,
+  bulanTahun,
+}: {
+  settings: StationSettings | null;
+  reportTitle: string;
+  bulanTahun: string;
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-[#12304A] pb-3">
+      <div className="flex items-center gap-3">
+        <BmkgLogo className="h-12 w-12 shrink-0" />
+        <div>
+          <p className="text-[11px] font-bold uppercase text-[#64748B]">
+            {settings?.nama_instansi ||
+              'BADAN METEOROLOGI, KLIMATOLOGI, DAN GEOFISIKA'}
+          </p>
+          <p className="text-sm font-extrabold uppercase text-[#12304A]">
+            {settings?.nama_stasiun ||
+              'STASIUN METEOROLOGI KELAS II MINANGKABAU PADANG'}
+          </p>
+          <p className="text-[11px] text-[#64748B]">
+            {settings?.alamat_stasiun || 'Padang Pariaman, Sumatera Barat'} ·{' '}
+            {settings?.telepon_fax || ''}
+          </p>
+        </div>
+      </div>
+      <div className="sm:text-right">
+        <p className="text-xs font-extrabold uppercase text-[#0057B8]">
+          {reportTitle}
+        </p>
+        <p className="text-xs font-mono font-bold text-[#12304A]">
+          BULAN : {bulanTahun}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function SignatoryFooter({ pair }: { pair: SignatoryPair }) {
+  return (
+    <div className="grid grid-cols-2 gap-8 pt-6 text-xs text-[#1E293B]">
+      <div className="space-y-14">
+        <div>
+          <p>Menyetujui,</p>
+          <p className="font-bold">{pair.kiri_jabatan}</p>
+        </div>
+        <div>
+          <p className="font-bold underline">{pair.kiri_nama}</p>
+          <p className="font-mono text-[11px] text-[#475569]">{pair.kiri_nip}</p>
+        </div>
+      </div>
+      <div className="space-y-14 pl-8 sm:pl-20">
+        <div>
+          <p>Padang,</p>
+          <p className="font-bold">{pair.kanan_jabatan}</p>
+        </div>
+        <div>
+          <p className="font-bold underline">{pair.kanan_nama}</p>
+          <p className="font-mono text-[11px] text-[#475569]">{pair.kanan_nip}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LaporanPage({ mode }: { mode: LaporanMode }) {
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
+  const todayParts = getTodayUtcDateString().split('-').map(Number);
+
   const [rasonList, setRasonList] = useState<RasonObservation[]>([]);
   const [pibalList, setPibalList] = useState<PibalObservation[]>([]);
-  const [miningResult, setMiningResult] =
-    useState<MiningClusteringResult | null>(null);
-  const [prepResult, setPrepResult] =
-    useState<MiningPreprocessingResult | null>(null);
+  const [settings, setSettings] = useState<StationSettings | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const today = getTodayUtcDateString();
-  const [startDate, setStartDate] = useState(() => shiftUtcDate(today, -29));
-  const [endDate, setEndDate] = useState(today);
-  const [monthFilter, setMonthFilter] = useState('ALL');
-  const [yearFilter, setYearFilter] = useState('ALL');
-  const [utcFilter, setUtcFilter] = useState('ALL');
+  const [selectedMonth, setSelectedMonth] = useState<number>(todayParts[1] || 11);
+  const [selectedYear, setSelectedYear] = useState<number>(todayParts[0] || 2026);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [jamFilter, setJamFilter] = useState<string>('ALL');
   const [petugasFilter, setPetugasFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [jenisFilter, setJenisFilter] = useState<'ALL' | 'RASON' | 'PIBAL'>(
-    'ALL'
-  );
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ObservationStatus>('ALL');
+  const [gabunganBlock, setGabunganBlock] = useState<GabunganBlock>('ALL');
+
+  const miningState = miningService.getWorkspace();
 
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      const [r, p] = await Promise.all([
-        rasonService.list(),
-        pibalService.list(),
-      ]);
-      setRasonList(r);
-      setPibalList(p);
-      const ws = miningService.getWorkspace();
-      setPrepResult(ws.preprocessing);
-      let cluster = ws.clustering;
-      if (!cluster && mode === 'data-mining') {
-        cluster = miningService.runKMeans(r, { k: 3 });
-      }
-      setMiningResult(cluster);
-      setLoading(false);
-    };
-    load();
+    setJamFilter('ALL');
+    setPetugasFilter('ALL');
+    setStatusFilter('ALL');
+    setStartDate('');
+    setEndDate('');
+    setGabunganBlock('ALL');
   }, [mode]);
 
+  useEffect(() => {
+    Promise.all([
+      rasonService.list(),
+      pibalService.list(),
+      settingsService.get(),
+    ]).then(([r, p, st]) => {
+      setRasonList(r);
+      setPibalList(p);
+      setSettings(st);
+      setLoading(false);
+    });
+  }, []);
+
   const availableYears = useMemo(() => {
-    const years = new Set<string>();
-    [...rasonList, ...pibalList].forEach((x) =>
-      years.add(x.tanggal.slice(0, 4))
-    );
-    return Array.from(years).sort();
+    const yrs = new Set<number>([2025, 2026, 2027]);
+    rasonList.forEach((r) => yrs.add(Number(r.tanggal.slice(0, 4))));
+    pibalList.forEach((p) => yrs.add(Number(p.tanggal.slice(0, 4))));
+    return Array.from(yrs).filter(Boolean).sort((a, b) => a - b);
   }, [rasonList, pibalList]);
 
-  const matchPeriod = (tanggal: string, jamUtc: string) => {
-    if (startDate && tanggal < startDate) return false;
-    if (endDate && tanggal > endDate) return false;
-    if (monthFilter !== 'ALL' && tanggal.slice(5, 7) !== monthFilter)
-      return false;
-    if (yearFilter !== 'ALL' && tanggal.slice(0, 4) !== yearFilter)
-      return false;
-    if (utcFilter !== 'ALL' && jamUtc !== utcFilter) return false;
-    return true;
-  };
+  const monthPrefix = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
+  const bulanTahun = formatBulanTahunUpper(selectedMonth, selectedYear);
 
-  const filteredRason = useMemo(
-    () =>
-      rasonList.filter((r) => {
-        if (!matchPeriod(r.tanggal, r.jam_utc)) return false;
-        if (petugasFilter !== 'ALL' && r.petugas !== petugasFilter)
-          return false;
+  const petugasList = useMemo(() => {
+    const set = new Set<string>();
+    if (mode !== 'pibal') rasonList.forEach((r) => r.petugas && set.add(r.petugas));
+    if (mode !== 'rason') pibalList.forEach((p) => p.petugas && set.add(p.petugas));
+    return Array.from(set).sort();
+  }, [mode, rasonList, pibalList]);
+
+  const filteredRason = useMemo(() => {
+    return rasonList
+      .filter((r) => {
+        if (!startDate && !endDate && !r.tanggal.startsWith(monthPrefix)) return false;
+        if (startDate && r.tanggal < startDate) return false;
+        if (endDate && r.tanggal > endDate) return false;
+        if (jamFilter !== 'ALL' && r.jam_utc !== jamFilter) return false;
+        if (petugasFilter !== 'ALL' && r.petugas !== petugasFilter) return false;
         if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
         return true;
-      }),
-    [rasonList, startDate, endDate, monthFilter, yearFilter, utcFilter, petugasFilter, statusFilter]
-  );
+      })
+      .sort((a, b) =>
+        a.tanggal !== b.tanggal
+          ? a.tanggal.localeCompare(b.tanggal)
+          : a.jam_utc.localeCompare(b.jam_utc)
+      );
+  }, [rasonList, monthPrefix, startDate, endDate, jamFilter, petugasFilter, statusFilter]);
 
-  const filteredPibal = useMemo(
-    () =>
-      pibalList.filter((p) => {
-        if (!matchPeriod(p.tanggal, p.jam_utc)) return false;
-        if (petugasFilter !== 'ALL' && p.petugas !== petugasFilter)
-          return false;
+  const filteredPibal = useMemo(() => {
+    return pibalList
+      .filter((p) => {
+        if (!startDate && !endDate && !p.tanggal.startsWith(monthPrefix)) return false;
+        if (startDate && p.tanggal < startDate) return false;
+        if (endDate && p.tanggal > endDate) return false;
+        if (jamFilter !== 'ALL' && p.jam_utc !== jamFilter) return false;
+        if (petugasFilter !== 'ALL' && p.petugas !== petugasFilter) return false;
         if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
         return true;
-      }),
-    [pibalList, startDate, endDate, monthFilter, yearFilter, utcFilter, petugasFilter, statusFilter]
+      })
+      .sort((a, b) =>
+        a.tanggal !== b.tanggal
+          ? a.tanggal.localeCompare(b.tanggal)
+          : a.jam_utc.localeCompare(b.jam_utc)
+      );
+  }, [pibalList, monthPrefix, startDate, endDate, jamFilter, petugasFilter, statusFilter]);
+
+  const rasonAlatTotals = useMemo(
+    () =>
+      filteredRason.reduce(
+        (acc, r) => ({
+          b_putih: acc.b_putih + r.b_putih,
+          trf: acc.trf + r.trf,
+          parasut: acc.parasut + r.parasut,
+        }),
+        { b_putih: 0, trf: 0, parasut: 0 }
+      ),
+    [filteredRason]
   );
 
-  const combinedRows = useMemo(() => {
-    const slots = new Map<
-      string,
-      {
-        tanggal: string;
-        jam_utc: string;
-        rason?: RasonObservation;
-        pibal?: PibalObservation;
-      }
-    >();
-
-    if (jenisFilter === 'ALL' || jenisFilter === 'RASON') {
-      filteredRason.forEach((r) => {
-        const key = `${r.tanggal}_${r.jam_utc}`;
-        const cur = slots.get(key) ?? { tanggal: r.tanggal, jam_utc: r.jam_utc };
-        cur.rason = r;
-        slots.set(key, cur);
-      });
-    }
-
-    if (jenisFilter === 'ALL' || jenisFilter === 'PIBAL') {
-      filteredPibal.forEach((p) => {
-        const key = `${p.tanggal}_${p.jam_utc}`;
-        const cur = slots.get(key) ?? { tanggal: p.tanggal, jam_utc: p.jam_utc };
-        cur.pibal = p;
-        slots.set(key, cur);
-      });
-    }
-
-    return Array.from(slots.values()).sort((a, b) => {
-      if (a.tanggal !== b.tanggal) return b.tanggal.localeCompare(a.tanggal);
-      return b.jam_utc.localeCompare(a.jam_utc);
-    });
-  }, [filteredRason, filteredPibal, jenisFilter]);
+  const pibalTotals = useMemo(
+    () =>
+      filteredPibal.reduce(
+        (acc, p) => ({
+          b_merah: acc.b_merah + p.b_merah,
+          lampion: acc.lampion + p.lampion,
+        }),
+        { b_merah: 0, lampion: 0 }
+      ),
+    [filteredPibal]
+  );
 
   const isEmpty =
     (mode === 'rason' && filteredRason.length === 0) ||
     (mode === 'pibal' && filteredPibal.length === 0) ||
-    (mode === 'gabungan' && combinedRows.length === 0) ||
-    (mode === 'data-mining' && !miningResult);
+    (mode === 'gabungan' &&
+      filteredRason.length === 0 &&
+      filteredPibal.length === 0) ||
+    (mode === 'data-mining' && !miningState.clustering);
 
-  const handleExportExcel = () => {
-    if (isEmpty) {
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleExportExcel = async () => {
+    if (isEmpty || !settings) {
       toast.error('Tidak ada data untuk periode yang dipilih.');
       return;
     }
 
     if (mode === 'rason') {
-      exportToExcel(
-        filteredRason.map((r) => ({
-          Tanggal: r.tanggal,
-          Jam_UTC: r.jam_utc,
-          Monitoring_Harian: `Press ${r.pressure} hPa | BK ${r.bk}°C | BB ${r.bb}°C | RH ${r.rh}% | Angin ${r.arah_angin}°/${r.kecepatan_angin}kt`,
-          Monitoring_Balon_RASON: `NO TR ${r.no_tr} | FREK ${r.frek} | OPS ${r.ops} | Press ${r.press_akhir}`,
-          Status: r.status,
-          Petugas: r.petugas,
-        })),
-        `laporan_rason_${today}.xlsx`,
-        'Laporan_RASON'
+      await exportRasonWorkbookExcel(
+        filteredRason,
+        selectedMonth,
+        selectedYear,
+        settings,
+        `laporan_rason_${monthPrefix}.xlsx`
       );
     } else if (mode === 'pibal') {
-      exportToExcel(
-        filteredPibal.map((p) => ({
-          Tanggal: p.tanggal,
-          Jam_UTC: p.jam_utc,
-          Petugas: p.petugas,
-          Parameter: p.parameter_dinamis
-            .map((d) => `${d.nama}: ${d.nilai}`)
-            .join(' | '),
-          Dokumen: p.dokumen,
-          Status: p.status,
-          Keterangan: p.keterangan,
-        })),
-        `laporan_pibal_${today}.xlsx`,
-        'Laporan_PIBAL'
+      await exportPibalWorkbookExcel(
+        filteredPibal,
+        selectedMonth,
+        selectedYear,
+        settings,
+        `laporan_pibal_${monthPrefix}.xlsx`
       );
     } else if (mode === 'gabungan') {
-      exportToExcel(
-        combinedRows.map((c) => ({
-          Tanggal: c.tanggal,
-          Jam_UTC: c.jam_utc,
-          Status_RASON: c.rason?.status ?? '-',
-          Status_PIBAL: c.pibal?.status ?? '-',
-          Petugas: c.rason?.petugas ?? c.pibal?.petugas ?? '-',
-          Ringkasan: `RASON: ${c.rason?.no_tr ?? '-'} | PIBAL: ${c.pibal?.dokumen ?? '-'}`,
-        })),
-        `laporan_gabungan_pibal_rason_${today}.xlsx`,
-        'Gabungan'
+      await exportGabunganWorkbookExcel(
+        filteredRason,
+        filteredPibal,
+        selectedMonth,
+        selectedYear,
+        settings,
+        `laporan_gabungan_pibal_rason_${monthPrefix}.xlsx`
       );
-    } else if (miningResult) {
+    } else if (mode === 'data-mining' && miningState.clustering) {
       exportToExcel(
-        miningResult.anggota.map((a) => ({
-          ID: a.rason_id,
-          Tanggal: a.tanggal,
-          Jam_UTC: a.jam_utc,
-          Pressure: a.pressure,
-          Temperature: a.temperature,
-          RH: a.rh,
-          Wind_Speed: a.wind_speed,
-          Cluster: `Cluster ${a.cluster_id + 1}`,
-          Jarak_Centroid: a.jarak_centroid,
+        miningState.clustering.profil_cluster.map((c) => ({
+          Cluster: c.nama_cluster,
+          Jumlah_Anggota: c.jumlah_anggota,
+          Persentase: `${c.persentase}%`,
+          ...c.centroid,
+          Ringkasan: c.ringkasan,
         })),
-        `laporan_data_mining_${today}.xlsx`,
-        'Hasil_Clustering'
+        `laporan_data_mining_${getTodayUtcDateString()}.xlsx`,
+        'Hasil Clustering'
       );
     }
     toast.success('Laporan Excel berhasil diunduh.');
   };
 
   const handleExportPdf = () => {
-    if (isEmpty) {
+    if (isEmpty || !settings) {
       toast.error('Tidak ada data untuk periode yang dipilih.');
       return;
     }
 
     if (mode === 'rason') {
       exportBmkgPdf({
-        title: TITLES.rason.title,
-        subtitle: TITLES.rason.subtitle,
-        metaLines: [
-          `Periode: ${formatUtcDateIndo(startDate, true)} s/d ${formatUtcDateIndo(endDate, true)} (UTC)`,
-          `Total Baris: ${filteredRason.length}`,
-        ],
+        title: MODE_META.rason.title,
+        subtitle: `BULAN : ${bulanTahun}`,
         landscape: true,
-        filename: `laporan_rason_${today}.pdf`,
+        settings,
+        signatory: settings.ttd_rason,
+        filename: `laporan_rason_${monthPrefix}.pdf`,
         sections: [
           {
+            sectionTitle: 'Monitoring Harian RASON',
             headers: [
-              'Tanggal',
-              'Jam UTC',
-              'Monitoring Harian',
-              'Monitoring Balon RASON',
-              'Status',
-              'Petugas',
+              'TGL',
+              'JAM',
+              'TAB/PAB',
+              'TCD/PCD',
+              'B.PT',
+              'TRF',
+              'PRS',
+              'TEK',
+              'BK',
+              'BB',
+              'RH',
+              'ARAH',
+              'KEC',
+              'AWAN L/M/H',
+              'PW',
             ],
             rows: filteredRason.map((r) => [
-              r.tanggal,
+              formatUtcDateNumeric(r.tanggal),
               r.jam_utc,
-              `P:${r.pressure} | BK:${r.bk} | BB:${r.bb} | RH:${r.rh}% | ${r.arah_angin}°/${r.kecepatan_angin}kt`,
-              `${r.no_tr} | F:${r.frek} | ${r.ops}`,
-              r.status,
-              r.petugas,
+              r.tab_pab || '-',
+              r.tcd_pcd || '-',
+              r.b_putih,
+              r.trf,
+              r.parasut,
+              r.pressure?.toFixed(1) ?? '-',
+              r.bk?.toFixed(1) ?? '-',
+              r.bb?.toFixed(1) ?? '-',
+              r.rh ?? '-',
+              r.arah_angin ?? '-',
+              r.kecepatan_angin ?? '-',
+              `${r.awan_l || '-'} / ${r.awan_m || '-'} / ${r.awan_h || '-'}`,
+              r.present_weather || '-',
+            ]),
+            foot: [
+              [
+                'Pemakaian Alat',
+                '',
+                '',
+                '',
+                rasonAlatTotals.b_putih,
+                rasonAlatTotals.trf,
+                rasonAlatTotals.parasut,
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+              ],
+            ],
+          },
+          {
+            sectionTitle: 'Monitoring Balon RASON',
+            headers: [
+              'TGL',
+              'JAM',
+              'FREK',
+              'ΔT',
+              'ΔRH',
+              'ΔH',
+              'OPS s/d',
+              'Press',
+              'KET',
+              'NO TR',
+              'PETUGAS',
+            ],
+            rows: filteredRason.map((r) => [
+              formatUtcDateNumeric(r.tanggal),
+              r.jam_utc,
+              r.frek?.toFixed(5) ?? '-',
+              r.delta_t?.toFixed(2) ?? '-',
+              r.delta_rh?.toFixed(1) ?? '-',
+              r.delta_h?.toFixed(1) ?? '-',
+              r.ops || '-',
+              r.press_akhir?.toFixed(1) ?? '-',
+              r.keterangan || '-',
+              r.no_tr || '-',
+              r.petugas || '-',
             ]),
           },
         ],
       });
     } else if (mode === 'pibal') {
       exportBmkgPdf({
-        title: TITLES.pibal.title,
-        subtitle: TITLES.pibal.subtitle,
-        metaLines: [
-          `Periode: ${formatUtcDateIndo(startDate, true)} s/d ${formatUtcDateIndo(endDate, true)} (UTC)`,
-          `Total Baris: ${filteredPibal.length}`,
-        ],
-        landscape: true,
-        filename: `laporan_pibal_${today}.pdf`,
+        title: MODE_META.pibal.title,
+        subtitle: `BULAN : ${bulanTahun}`,
+        landscape: false,
+        settings,
+        signatory: settings.ttd_pibal,
+        filename: `laporan_pibal_${monthPrefix}.pdf`,
         sections: [
           {
+            sectionTitle: `Monitoring Operasional PIBAL (${bulanTahun})`,
             headers: [
-              'Tanggal',
-              'Jam UTC',
-              'Petugas',
-              'Parameter Pengamatan',
-              'Dokumen',
-              'Status',
+              'No. Urut',
+              'TGL',
+              'JAM',
+              'B.MERAH',
+              'LAMPION',
+              'OPS s/d',
+              'KET',
+              'BMKG Soft',
+              'PETUGAS',
+              'KET (catatan)',
             ],
-            rows: filteredPibal.map((p) => [
-              p.tanggal,
+            rows: filteredPibal.map((p, idx) => [
+              idx + 1,
+              formatUtcDateNumeric(p.tanggal),
               p.jam_utc,
-              p.petugas,
-              p.parameter_dinamis.map((d) => `${d.nama}:${d.nilai}`).join(', '),
-              p.dokumen,
-              p.status,
+              p.b_merah,
+              p.lampion,
+              p.ops || '-',
+              p.ket_kode || '-',
+              p.bmkg_soft || '-',
+              p.petugas || '-',
+              p.keterangan || '-',
             ]),
+            foot: [
+              [
+                'J U M L A H',
+                '',
+                '',
+                pibalTotals.b_merah,
+                pibalTotals.lampion,
+                '',
+                '',
+                '',
+                '',
+                '',
+              ],
+            ],
           },
         ],
       });
     } else if (mode === 'gabungan') {
+      const sections = [];
+      if (gabunganBlock === 'ALL' || gabunganBlock === 'RASON_HARIAN') {
+        sections.push({
+          sectionTitle: 'Blok 1 — RASON (Monitoring Harian)',
+          headers: [
+            'TGL',
+            'JAM',
+            'B.PT',
+            'TRF',
+            'PRS',
+            'TEK',
+            'BK',
+            'BB',
+            'RH',
+            'ARAH',
+            'KEC',
+            'AWAN L/M/H',
+            'PW',
+          ],
+          rows: filteredRason.map((r) => [
+            formatUtcDateNumeric(r.tanggal),
+            r.jam_utc,
+            r.b_putih,
+            r.trf,
+            r.parasut,
+            r.pressure?.toFixed(1) ?? '-',
+            r.bk?.toFixed(1) ?? '-',
+            r.bb?.toFixed(1) ?? '-',
+            r.rh ?? '-',
+            r.arah_angin ?? '-',
+            r.kecepatan_angin ?? '-',
+            `${r.awan_l || '-'} / ${r.awan_m || '-'} / ${r.awan_h || '-'}`,
+            r.present_weather || '-',
+          ]),
+        });
+      }
+      if (gabunganBlock === 'ALL' || gabunganBlock === 'RASON_BALON') {
+        sections.push({
+          sectionTitle: 'Blok 2 — RASON (Monitoring Balon)',
+          headers: ['TGL', 'JAM', 'FREK', 'ΔT', 'ΔRH', 'ΔH', 'OPS s/d', 'NO TR', 'KET'],
+          rows: filteredRason.map((r) => [
+            formatUtcDateNumeric(r.tanggal),
+            r.jam_utc,
+            r.frek?.toFixed(5) ?? '-',
+            r.delta_t?.toFixed(2) ?? '-',
+            r.delta_rh?.toFixed(1) ?? '-',
+            r.delta_h?.toFixed(1) ?? '-',
+            r.ops || '-',
+            r.no_tr || '-',
+            r.keterangan || '-',
+          ]),
+        });
+      }
+      if (gabunganBlock === 'ALL' || gabunganBlock === 'PIBAL') {
+        sections.push({
+          sectionTitle: 'Blok 3 — PIBAL (06 & 18 UTC)',
+          headers: ['TGL', 'JAM', 'B.MERAH', 'LAMPION', 'OPS s/d', 'KET PENGAMATAN', 'KET'],
+          rows: filteredPibal.map((p) => [
+            formatUtcDateNumeric(p.tanggal),
+            p.jam_utc,
+            p.b_merah,
+            p.lampion,
+            p.ops || '-',
+            p.ket_kode || '-',
+            p.keterangan || '-',
+          ]),
+        });
+      }
       exportBmkgPdf({
-        title: TITLES.gabungan.title,
-        subtitle: TITLES.gabungan.subtitle,
-        metaLines: [
-          `Periode: ${formatUtcDateIndo(startDate, true)} s/d ${formatUtcDateIndo(endDate, true)} (UTC)`,
-          `Jenis: ${jenisFilter}`,
-        ],
-        landscape: true,
-        filename: `laporan_gabungan_pibal_rason_${today}.pdf`,
-        sections: [
-          {
-            headers: [
-              'Tanggal',
-              'Jam UTC',
-              'Status RASON',
-              'Status PIBAL',
-              'Petugas',
-              'Ringkasan',
-            ],
-            rows: combinedRows.map((c) => [
-              c.tanggal,
-              c.jam_utc,
-              c.rason?.status ?? '-',
-              c.pibal?.status ?? '-',
-              c.rason?.petugas ?? c.pibal?.petugas ?? '-',
-              `RASON: ${c.rason?.no_tr ?? '-'} | PIBAL: ${c.pibal?.dokumen ?? '-'}`,
-            ]),
-          },
-        ],
+        title: MODE_META.gabungan.title,
+        subtitle: `BULAN : ${bulanTahun}`,
+        landscape: false,
+        settings,
+        signatory: settings.ttd_gabungan,
+        filename: `laporan_gabungan_${monthPrefix}.pdf`,
+        sections,
       });
-    } else if (miningResult) {
+    } else if (mode === 'data-mining' && miningState.clustering) {
+      const c = miningState.clustering;
       exportBmkgPdf({
-        title: TITLES['data-mining'].title,
-        subtitle: TITLES['data-mining'].subtitle,
-        metaLines: [
-          `Periode Dataset: ${miningResult.periode_awal} s/d ${miningResult.periode_akhir} (UTC) · Jumlah Data: ${miningResult.anggota.length}`,
-          `K = ${miningResult.k} · Silhouette Score = ${miningResult.silhouette_score} · Scaling = ${miningResult.metode_skala}`,
-          `Fitur: ${miningResult.fitur_digunakan.join(', ')}`,
-          'Catatan: K-Means digunakan untuk pengelompokan data pengamatan RASON, bukan prediksi cuaca.',
-        ],
-        landscape: true,
-        filename: `laporan_data_mining_${today}.pdf`,
+        title: MODE_META['data-mining'].title,
+        subtitle: `K=${c.k} Cluster · Silhouette=${c.silhouette_score} · WCSS=${c.inertia_wcss}`,
+        landscape: false,
+        settings,
+        filename: `laporan_data_mining_${getTodayUtcDateString()}.pdf`,
         sections: [
           {
-            sectionTitle: 'Ringkasan Profil & Centroid Cluster',
-            headers: [
-              'Cluster',
-              'Jumlah',
-              'Persen',
-              ...miningResult.fitur_digunakan,
-              'Karakteristik',
-            ],
-            rows: miningResult.profil_cluster.map((c) => [
-              c.nama_cluster,
-              c.jumlah_anggota,
-              `${c.persentase}%`,
-              ...miningResult.fitur_digunakan.map((f) => c.centroid[f] ?? '-'),
-              c.ringkasan,
+            sectionTitle: 'Profil Cluster K-Means RASON',
+            headers: ['Cluster', 'Anggota', 'Persentase', 'Karakteristik'],
+            rows: c.profil_cluster.map((p) => [
+              p.nama_cluster,
+              p.jumlah_anggota,
+              `${p.persentase}%`,
+              p.ringkasan,
             ]),
-          },
-          {
-            sectionTitle: 'Hasil Pengelompokan Data RASON (30 Baris Pertama)',
-            headers: [
-              'ID',
-              'Tanggal',
-              'Jam UTC',
-              'Pressure',
-              'Temperature',
-              'RH',
-              'Wind Speed',
-              'Cluster',
-            ],
-            rows: miningResult.anggota
-              .slice(0, 30)
-              .map((a) => [
-                a.rason_id,
-                a.tanggal,
-                a.jam_utc,
-                a.pressure,
-                a.temperature,
-                a.rh,
-                a.wind_speed,
-                `Cluster ${a.cluster_id + 1}`,
-              ]),
           },
         ],
       });
     }
-
-    toast.success('Laporan PDF berhasil diunduh.');
+    toast.success('Laporan PDF berhasil diekspor.');
   };
 
-  if (loading) {
-    return <Skeleton className="h-96 rounded-[24px]" />;
-  }
+  const activeSignatory =
+    mode === 'rason'
+      ? settings?.ttd_rason
+      : mode === 'pibal'
+        ? settings?.ttd_pibal
+        : settings?.ttd_gabungan;
 
   return (
     <div className="space-y-6">
-      <div className="no-print flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="px-0 text-xs text-[#0057B8] hover:bg-transparent"
-            onClick={() => navigate('/laporan')}
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Kembali ke Pusat Laporan</span>
-          </Button>
+      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
           <h1 className="text-2xl font-extrabold text-[#12304A]">
-            {TITLES[mode].title}
+            {MODE_META[mode].title}
           </h1>
-          <p className="text-sm text-[#64748B]">{TITLES[mode].subtitle}</p>
+          <p className="text-sm text-[#64748B]">{MODE_META[mode].subtitle}</p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={handleExportExcel}>
-            <FileSpreadsheet className="h-4 w-4" />
-            <span>Export Excel</span>
+          <Button variant="outline" onClick={handlePrint}>
+            <Printer className="h-4 w-4" />
+            <span>Print</span>
           </Button>
           <Button variant="outline" onClick={handleExportPdf}>
             <FileText className="h-4 w-4" />
             <span>Export PDF</span>
           </Button>
-          <Button onClick={() => window.print()}>
-            <Printer className="h-4 w-4" />
-            <span>Print</span>
+          <Button onClick={handleExportExcel}>
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>Export Excel</span>
           </Button>
         </div>
       </div>
 
-      {/* Filter Periode untuk Laporan RASON, PIBAL, dan Gabungan */}
+      {/* Filter Periode & Parameter */}
       {mode !== 'data-mining' && (
         <Card className="no-print">
-          <CardHeader className="pb-4">
-            <SectionTitle title="FILTER PERIODE & KRITERIA LAPORAN (UTC)" />
+          <CardContent className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              <div className="space-y-1">
-                <Label>Tanggal Awal</Label>
-                <Input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Tanggal Akhir</Label>
-                <Input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                />
-              </div>
               <div className="space-y-1">
                 <Label>Bulan</Label>
                 <SelectNative
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
+                  value={String(selectedMonth)}
+                  onChange={(e) => {
+                    setSelectedMonth(Number(e.target.value));
+                    setStartDate('');
+                    setEndDate('');
+                  }}
                 >
-                  <option value="ALL">Semua Bulan</option>
-                  {[
-                    ['01', 'Januari'],
-                    ['02', 'Februari'],
-                    ['03', 'Maret'],
-                    ['04', 'April'],
-                    ['05', 'Mei'],
-                    ['06', 'Juni'],
-                    ['07', 'Juli'],
-                    ['08', 'Agustus'],
-                    ['09', 'September'],
-                    ['10', 'Oktober'],
-                    ['11', 'November'],
-                    ['12', 'Desember'],
-                  ].map(([val, label]) => (
-                    <option key={val} value={val}>
-                      {label}
+                  {BULAN_ID.map((n, i) => (
+                    <option key={n} value={i + 1}>
+                      {n}
                     </option>
                   ))}
                 </SelectNative>
@@ -514,10 +617,13 @@ export function LaporanPage({ mode }: { mode: LaporanMode }) {
               <div className="space-y-1">
                 <Label>Tahun</Label>
                 <SelectNative
-                  value={yearFilter}
-                  onChange={(e) => setYearFilter(e.target.value)}
+                  value={String(selectedYear)}
+                  onChange={(e) => {
+                    setSelectedYear(Number(e.target.value));
+                    setStartDate('');
+                    setEndDate('');
+                  }}
                 >
-                  <option value="ALL">Semua Tahun</option>
                   {availableYears.map((y) => (
                     <option key={y} value={y}>
                       {y}
@@ -528,398 +634,505 @@ export function LaporanPage({ mode }: { mode: LaporanMode }) {
               <div className="space-y-1">
                 <Label>Jam UTC</Label>
                 <SelectNative
-                  value={utcFilter}
-                  onChange={(e) => setUtcFilter(e.target.value)}
+                  value={jamFilter}
+                  onChange={(e) => setJamFilter(e.target.value)}
                 >
                   <option value="ALL">Semua Jam</option>
-                  <option value="00 UTC">00 UTC</option>
-                  <option value="12 UTC">12 UTC</option>
+                  {mode !== 'pibal' && <option value="00">00 UTC (RASON)</option>}
+                  {mode !== 'pibal' && <option value="12">12 UTC (RASON)</option>}
+                  {mode !== 'rason' && <option value="06">06 UTC (PIBAL)</option>}
+                  {mode !== 'rason' && <option value="18">18 UTC (PIBAL)</option>}
                 </SelectNative>
               </div>
-
+              <div className="space-y-1">
+                <Label>Status</Label>
+                <SelectNative
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as 'ALL' | ObservationStatus)
+                  }
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Trouble">Trouble</option>
+                </SelectNative>
+              </div>
+              <div className="space-y-1">
+                <Label>Petugas</Label>
+                <SelectNative
+                  value={petugasFilter}
+                  onChange={(e) => setPetugasFilter(e.target.value)}
+                >
+                  <option value="ALL">Semua Petugas</option>
+                  {petugasList.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </SelectNative>
+              </div>
               {mode === 'gabungan' ? (
                 <div className="space-y-1">
-                  <Label>Jenis Pengamatan</Label>
+                  <Label>Blok Tampilan</Label>
                   <SelectNative
-                    value={jenisFilter}
+                    value={gabunganBlock}
                     onChange={(e) =>
-                      setJenisFilter(
-                        e.target.value as 'ALL' | 'RASON' | 'PIBAL'
-                      )
+                      setGabunganBlock(e.target.value as GabunganBlock)
                     }
                   >
-                    <option value="ALL">Semua</option>
-                    <option value="RASON">RASON</option>
-                    <option value="PIBAL">PIBAL</option>
+                    <option value="ALL">Semua (3 Blok)</option>
+                    <option value="RASON_HARIAN">Blok 1: RASON Harian</option>
+                    <option value="RASON_BALON">Blok 2: RASON Balon</option>
+                    <option value="PIBAL">Blok 3: PIBAL</option>
                   </SelectNative>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <Label>Status & Petugas</Label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <SelectNative
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
+                  <Label>Filter Rentang (Opsional)</Label>
+                  <div className="flex gap-1.5">
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
                       className="text-xs px-2"
-                    >
-                      <option value="ALL">Status</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Pending">Pending</option>
-                      <option value="Trouble">Trouble</option>
-                    </SelectNative>
-                    <SelectNative
-                      value={petugasFilter}
-                      onChange={(e) => setPetugasFilter(e.target.value)}
+                    />
+                    <Input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
                       className="text-xs px-2"
-                    >
-                      <option value="ALL">Petugas</option>
-                      <option value="Petugas A">Petugas A</option>
-                      <option value="Petugas B">Petugas B</option>
-                      <option value="Petugas C">Petugas C</option>
-                    </SelectNative>
+                    />
                   </div>
                 </div>
               )}
             </div>
-          </CardHeader>
+          </CardContent>
         </Card>
       )}
 
-      {/* Kertas Pratinjau & Cetak Resmi BMKG */}
-      <Card className="print-only-container">
-        <CardContent className="p-6 sm:p-8 space-y-6">
-          {/* Kop Resmi BMKG Minangkabau */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b-2 border-[#12304A]">
-            <div className="flex items-center gap-3">
-              <BmkgLogo className="h-12 w-12" />
-              <div>
-                <p className="text-xs font-semibold text-[#64748B]">
-                  BADAN METEOROLOGI KLIMATOLOGI DAN GEOFISIKA
-                </p>
-                <h2 className="text-base font-extrabold uppercase text-[#12304A]">
-                  STASIUN METEOROLOGI KELAS II MINANGKABAU
-                </h2>
-                <p className="text-xs text-[#64748B]">
-                  Padang Pariaman · Laporan Operasional Pengamatan Aerologi
-                </p>
+      {/* AREA PRATINJAU & CETAK */}
+      <Card
+        className={cn(
+          'print-only-container',
+          mode === 'rason' ? 'print-landscape' : 'print-portrait'
+        )}
+      >
+        <CardContent className="p-5 sm:p-6 space-y-6">
+          {loading ? (
+            <Skeleton className="h-64 w-full" />
+          ) : isEmpty ? (
+            <EmptyState
+              title="Tidak ada data untuk periode yang dipilih."
+              description="Ubah bulan, tahun, atau filter status/jam UTC untuk menampilkan laporan."
+            />
+          ) : mode === 'rason' ? (
+            <div className="space-y-5">
+              <KopHeader
+                settings={settings}
+                reportTitle="LAPORAN MONITORING OPERASIONAL RASON"
+                bulanTahun={bulanTahun}
+              />
+
+              {/* Tabel RASON Lengkap Sesuai Format Excel */}
+              <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                <table className="w-full border-collapse text-[10.5px] font-mono tabular-nums whitespace-nowrap">
+                  <thead className="bg-[#EAF4FF] text-[#12304A] font-sans">
+                    <tr className="border-b border-[#CBD5E1]">
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TGL</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">JAM</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TAB/PAB</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TCD/PCD</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">B.PT</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">TRF</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">PRS</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TEK</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">BK</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">BB</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">RH</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">ARAH</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold">KEC</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">AWAN (L/M/H)</th>
+                      <th className="border-r-2 border-[#0057B8]/40 px-1.5 py-2 font-extrabold">PW</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold bg-[#DCEBFF]">FREK</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold bg-[#DCEBFF]">ΔT</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold bg-[#DCEBFF]">ΔRH</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold bg-[#DCEBFF]">ΔH</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold bg-[#DCEBFF]">OPS s/d</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold bg-[#DCEBFF]">Press</th>
+                      <th className="border-r border-[#CBD5E1] px-1.5 py-2 font-extrabold bg-[#DCEBFF]">KET</th>
+                      <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold bg-[#DCEBFF]">NO TR</th>
+                      <th className="px-2 py-2 font-extrabold bg-[#DCEBFF]">PETUGAS</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                    {filteredRason.map((r) => (
+                      <tr key={r.id}>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">
+                          {formatUtcDateNumeric(r.tanggal)}
+                        </td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center font-bold text-[#0057B8]">
+                          {r.jam_utc}
+                        </td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.tab_pab || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.tcd_pcd || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.b_putih}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.trf}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.parasut}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.pressure?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.bk?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.bb?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.rh ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.arah_angin ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.kecepatan_angin ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-sans">
+                          {r.awan_l || '-'} / {r.awan_m || '-'} / {r.awan_h || '-'}
+                        </td>
+                        <td className="border-r-2 border-[#0057B8]/40 px-1.5 py-1.5 text-center">{r.present_weather || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.frek?.toFixed(5) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.delta_t?.toFixed(2) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.delta_rh?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.delta_h?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{r.ops || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center">{r.press_akhir?.toFixed(1) ?? '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-1.5 py-1.5 text-center font-sans">{r.keterangan || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{r.no_tr || '-'}</td>
+                        <td className="px-2 py-1.5 text-left font-sans">{r.petugas || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-[#EAF4FF]/80 border-t-2 border-[#0057B8]/30 font-extrabold text-[#12304A]">
+                    <tr>
+                      <td colSpan={4} className="border-r border-[#CBD5E1] px-2 py-2 text-center font-sans">
+                        Pemakaian Alat
+                      </td>
+                      <td className="border-r border-[#CBD5E1] px-1.5 py-2 text-center">{rasonAlatTotals.b_putih}</td>
+                      <td className="border-r border-[#CBD5E1] px-1.5 py-2 text-center">{rasonAlatTotals.trf}</td>
+                      <td className="border-r border-[#CBD5E1] px-1.5 py-2 text-center">{rasonAlatTotals.parasut}</td>
+                      <td colSpan={17} className="px-3 py-2 text-left font-sans text-[11px] font-normal text-[#64748B]">
+                        Total {filteredRason.length} peluncuran RASON pada {bulanTahun}.
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
+
+              {activeSignatory && <SignatoryFooter pair={activeSignatory} />}
             </div>
-            <div className="sm:text-right text-xs font-mono text-[#12304A]">
-              <p className="font-bold">{TITLES[mode].title}</p>
-              {mode !== 'data-mining' ? (
-                <p className="text-[#64748B]">
-                  Periode: {formatUtcDateIndo(startDate, true)} –{' '}
-                  {formatUtcDateIndo(endDate, true)}
-                </p>
-              ) : (
-                miningResult && (
-                  <p className="text-[#64748B]">
-                    Dataset: {miningResult.periode_awal} –{' '}
-                    {miningResult.periode_akhir}
-                  </p>
-                )
-              )}
+          ) : mode === 'pibal' ? (
+            <div className="space-y-5">
+              <KopHeader
+                settings={settings}
+                reportTitle="LAPORAN MONITORING OPERASIONAL PIBAL"
+                bulanTahun={bulanTahun}
+              />
+
+              <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                <table className="w-full border-collapse text-xs font-mono tabular-nums whitespace-nowrap">
+                  <thead className="bg-[#EAF4FF] text-[#12304A] font-sans">
+                    <tr className="border-b border-[#CBD5E1]">
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2.5 py-2 font-extrabold">No. Urut</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2.5 py-2 font-extrabold">TGL</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">JAM</th>
+                      <th colSpan={2} className="border-r border-[#CBD5E1] px-2 py-1 font-extrabold">FASILITAS (JUMLAH)</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2.5 py-2 font-extrabold">OPS s/d</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">KET</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2.5 py-2 font-extrabold">BMKG Soft</th>
+                      <th rowSpan={2} className="border-r border-[#CBD5E1] px-2.5 py-2 font-extrabold">PETUGAS</th>
+                      <th rowSpan={2} className="px-2.5 py-2 font-extrabold">KET (catatan)</th>
+                    </tr>
+                    <tr className="bg-[#F5FAFF] border-b border-[#CBD5E1]">
+                      <th className="border-r border-[#CBD5E1] px-2.5 py-1 font-bold">B.MERAH</th>
+                      <th className="border-r border-[#CBD5E1] px-2.5 py-1 font-bold">LAMPION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                    {filteredPibal.map((p, idx) => (
+                      <tr key={p.id}>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center font-bold">{idx + 1}</td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center font-bold">
+                          {formatUtcDateNumeric(p.tanggal)}
+                        </td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold text-[#0057B8]">
+                          {p.jam_utc}
+                        </td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center">{p.b_merah}</td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center">{p.lampion}</td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center font-bold">{p.ops || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-sans font-semibold">{p.ket_kode || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-center">{p.bmkg_soft || '-'}</td>
+                        <td className="border-r border-[#E2E8F0] px-2.5 py-1.5 text-left font-sans">{p.petugas || '-'}</td>
+                        <td className="px-2.5 py-1.5 text-left font-sans">{p.keterangan || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-[#EAF4FF]/80 border-t-2 border-[#0057B8]/30 font-extrabold text-[#12304A]">
+                    <tr>
+                      <td colSpan={3} className="border-r border-[#CBD5E1] px-3 py-2 text-center font-sans tracking-widest">
+                        J U M L A H
+                      </td>
+                      <td className="border-r border-[#CBD5E1] px-2.5 py-2 text-center">{pibalTotals.b_merah}</td>
+                      <td className="border-r border-[#CBD5E1] px-2.5 py-2 text-center">{pibalTotals.lampion}</td>
+                      <td colSpan={5} className="px-3 py-2 text-left font-sans text-[11px] font-normal text-[#64748B]">
+                        Total {filteredPibal.length} pengamatan PIBAL pada {bulanTahun}.
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {activeSignatory && <SignatoryFooter pair={activeSignatory} />}
             </div>
-          </div>
-
-          {isEmpty ? (
-            <div className="py-12 text-center text-sm font-semibold text-[#64748B]">
-              Tidak ada data untuk periode yang dipilih.
-            </div>
-          ) : (
-            <>
-              {mode === 'rason' && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E2E8F0] bg-[#EAF4FF]/60 text-[#12304A]">
-                        <th className="py-2.5 px-3">Tanggal</th>
-                        <th className="py-2.5 px-3">Jam UTC</th>
-                        <th className="py-2.5 px-3">Monitoring Harian</th>
-                        <th className="py-2.5 px-3">Monitoring Balon RASON</th>
-                        <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3">Petugas</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0]/70">
-                      {filteredRason.map((r) => (
-                        <tr key={r.id}>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {formatUtcDateIndo(r.tanggal, true)}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {r.jam_utc}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px]">
-                            Press {r.pressure} hPa · BK {r.bk}°C · BB {r.bb}°C ·
-                            RH {r.rh}% · {r.arah_angin}°/{r.kecepatan_angin}kt ·{' '}
-                            {r.tab_pab}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px]">
-                            NO TR {r.no_tr} · FREK {r.frek} · {r.ops} · Press{' '}
-                            {r.press_akhir}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <StatusBadge status={r.status} />
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            {r.petugas}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {mode === 'pibal' && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E2E8F0] bg-[#EAF4FF]/60 text-[#12304A]">
-                        <th className="py-2.5 px-3">Tanggal</th>
-                        <th className="py-2.5 px-3">Jam UTC</th>
-                        <th className="py-2.5 px-3">Petugas</th>
-                        <th className="py-2.5 px-3">Parameter Pengamatan</th>
-                        <th className="py-2.5 px-3">Dokumen</th>
-                        <th className="py-2.5 px-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0]/70">
-                      {filteredPibal.map((p) => (
-                        <tr key={p.id}>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {formatUtcDateIndo(p.tanggal, true)}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {p.jam_utc}
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            {p.petugas}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px]">
-                            {p.parameter_dinamis
-                              .map((d) => `${d.nama}: ${d.nilai}`)
-                              .join(' · ')}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono">{p.dokumen}</td>
-                          <td className="py-2.5 px-3">
-                            <StatusBadge status={p.status} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {mode === 'gabungan' && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#E2E8F0] bg-[#EAF4FF]/60 text-[#12304A]">
-                        <th className="py-2.5 px-3">Tanggal</th>
-                        <th className="py-2.5 px-3">Jam UTC</th>
-                        <th className="py-2.5 px-3">Status RASON</th>
-                        <th className="py-2.5 px-3">Status PIBAL</th>
-                        <th className="py-2.5 px-3">Petugas</th>
-                        <th className="py-2.5 px-3">Ringkasan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E8F0]/70">
-                      {combinedRows.map((c) => (
-                        <tr key={`${c.tanggal}_${c.jam_utc}`}>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {formatUtcDateIndo(c.tanggal, true)}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {c.jam_utc}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {c.rason ? (
-                              <StatusBadge status={c.rason.status} />
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {c.pibal ? (
-                              <StatusBadge status={c.pibal.status} />
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            {c.rason?.petugas ?? c.pibal?.petugas ?? '-'}
-                          </td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#64748B]">
-                            RASON: {c.rason?.no_tr ?? '-'} · PIBAL:{' '}
-                            {c.pibal?.dokumen ?? '-'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {mode === 'data-mining' && miningResult && (
-                <div className="space-y-6">
-                  <div className="rounded-2xl border border-[#0057B8]/20 bg-[#EAF4FF]/60 p-3.5 text-xs font-semibold text-[#12304A]">
-                    K-Means digunakan untuk pengelompokan data pengamatan RASON, bukan prediksi cuaca.
-                  </div>
-
-                  {/* Ringkasan Dataset & Preprocessing */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-4">
-                      <p className="text-[#64748B]">Jumlah Data RASON</p>
-                      <p className="font-mono text-xl font-extrabold text-[#12304A] mt-1">
-                        {miningResult.anggota.length}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-4">
-                      <p className="text-[#64748B]">Jumlah Cluster (K)</p>
-                      <p className="font-mono text-xl font-extrabold text-[#0057B8] mt-1">
-                        {miningResult.k}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-4">
-                      <p className="text-[#64748B]">Silhouette Score</p>
-                      <p className="font-mono text-xl font-extrabold text-[#16A34A] mt-1">
-                        {miningResult.silhouette_score}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-[#F5FAFF] p-4">
-                      <p className="text-[#64748B]">Preprocessing</p>
-                      <p className="font-mono text-xs font-bold text-[#12304A] mt-1.5">
-                        {prepResult
-                          ? `${prepResult.total_bersih}/${prepResult.total_awal} bersih`
-                          : 'Standar IQR'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-xs text-[#64748B]">
-                    <strong className="text-[#12304A]">Fitur Clustering:</strong>{' '}
-                    {miningResult.fitur_digunakan
-                      .map(
-                        (fk) =>
-                          ALL_MINING_FEATURES.find((m) => m.key === fk)?.label ??
-                          fk
-                      )
-                      .join(' · ')}
-                  </div>
-
-                  {/* Visualisasi Ringkas */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="rounded-2xl border border-[#E2E8F0] p-4">
-                      <p className="text-xs font-bold text-[#12304A] mb-3">
-                        Distribusi Anggota per Cluster
-                      </p>
-                      <div className="h-[220px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={miningResult.profil_cluster}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                            <XAxis
-                              dataKey="nama_cluster"
-                              tick={{ fontSize: 11, fill: '#64748B' }}
-                            />
-                            <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
-                            <Tooltip />
-                            <Bar dataKey="jumlah_anggota" name="Jumlah" radius={[6, 6, 0, 0]}>
-                              {miningResult.profil_cluster.map((entry) => (
-                                <Cell key={entry.cluster_id} fill={entry.warna} />
-                              ))}
-                            </Bar>
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-[#E2E8F0] p-4">
-                      <p className="text-xs font-bold text-[#12304A] mb-3">
-                        Visualisasi Cluster (Proyeksi PCA 2D)
-                      </p>
-                      <div className="h-[220px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <ScatterChart>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                            <XAxis
-                              type="number"
-                              dataKey="pc1"
-                              name="PC1"
-                              tick={{ fontSize: 11, fill: '#64748B' }}
-                            />
-                            <YAxis
-                              type="number"
-                              dataKey="pc2"
-                              name="PC2"
-                              tick={{ fontSize: 11, fill: '#64748B' }}
-                            />
-                            <Tooltip />
-                            {miningResult.profil_cluster.map((c) => (
-                              <Scatter
-                                key={c.cluster_id}
-                                name={c.nama_cluster}
-                                data={miningResult.anggota.filter(
-                                  (a) => a.cluster_id === c.cluster_id
-                                )}
-                                fill={c.warna}
-                              />
-                            ))}
-                          </ScatterChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Tabel Centroid */}
-                  <div className="overflow-x-auto rounded-2xl border border-[#E2E8F0]">
-                    <table className="w-full text-left text-xs whitespace-nowrap">
-                      <thead className="bg-[#EAF4FF]/65 text-[#12304A]">
-                        <tr className="border-b border-[#E2E8F0]">
-                          <th className="py-2.5 px-3">Cluster</th>
-                          <th className="py-2.5 px-3 text-right">Jumlah</th>
-                          <th className="py-2.5 px-3 text-right">Persen</th>
-                          {miningResult.fitur_digunakan.map((fk) => (
-                            <th key={fk} className="py-2.5 px-3 text-right">
-                              Centroid {fk}
-                            </th>
-                          ))}
-                          <th className="py-2.5 px-3">Profil</th>
+          ) : mode === 'gabungan' ? (
+            <div className="space-y-8">
+              {/* BLOK 1: RASON HARIAN */}
+              {(gabunganBlock === 'ALL' || gabunganBlock === 'RASON_HARIAN') && (
+                <div className={cn('space-y-4', gabunganBlock === 'ALL' && 'print-page-break')}>
+                  <KopHeader
+                    settings={settings}
+                    reportTitle="BLOK 1 — LAPORAN OPERASIONAL RASON (HARIAN)"
+                    bulanTahun={bulanTahun}
+                  />
+                  <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                    <table className="w-full border-collapse text-[11px] font-mono tabular-nums whitespace-nowrap">
+                      <thead className="bg-[#EAF4FF] text-[#12304A] font-sans">
+                        <tr className="border-b border-[#CBD5E1]">
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TGL</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">JAM</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">B.PUTIH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TRF</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">PARASUT</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TEKANAN</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">BK</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">BB</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">RH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">ARAH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">KEC</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">AWAN L/M/H</th>
+                          <th className="px-2 py-2 font-extrabold">PW</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E2E8F0]/70 bg-white">
-                        {miningResult.profil_cluster.map((c) => (
-                          <tr key={c.cluster_id}>
-                            <td className="py-2.5 px-3 font-bold">
-                              {c.nama_cluster}
+                      <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                        {filteredRason.map((r) => (
+                          <tr key={r.id}>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{formatUtcDateNumeric(r.tanggal)}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold text-[#0057B8]">{r.jam_utc}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.b_putih}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.trf}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.parasut}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.pressure?.toFixed(1) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.bk?.toFixed(1) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.bb?.toFixed(1) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.rh ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.arah_angin ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.kecepatan_angin ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-sans">
+                              {r.awan_l || '-'} / {r.awan_m || '-'} / {r.awan_h || '-'}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono">
-                              {c.jumlah_anggota}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono">
-                              {c.persentase}%
-                            </td>
-                            {miningResult.fitur_digunakan.map((fk) => (
-                              <td
-                                key={fk}
-                                className="py-2.5 px-3 text-right font-mono"
-                              >
-                                {c.centroid[fk]}
-                              </td>
-                            ))}
-                            <td className="py-2.5 px-3 text-[#64748B]">
-                              {c.ringkasan}
-                            </td>
+                            <td className="px-2 py-1.5 text-center">{r.present_weather || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-[#EAF4FF]/80 border-t-2 border-[#0057B8]/30 font-extrabold text-[#12304A]">
+                        <tr>
+                          <td colSpan={2} className="border-r border-[#CBD5E1] px-2 py-2 text-center font-sans">Pemakaian Alat</td>
+                          <td className="border-r border-[#CBD5E1] px-2 py-2 text-center">{rasonAlatTotals.b_putih}</td>
+                          <td className="border-r border-[#CBD5E1] px-2 py-2 text-center">{rasonAlatTotals.trf}</td>
+                          <td className="border-r border-[#CBD5E1] px-2 py-2 text-center">{rasonAlatTotals.parasut}</td>
+                          <td colSpan={8} />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  {activeSignatory && <SignatoryFooter pair={activeSignatory} />}
+                </div>
+              )}
+
+              {/* BLOK 2: RASON BALON */}
+              {(gabunganBlock === 'ALL' || gabunganBlock === 'RASON_BALON') && (
+                <div className={cn('space-y-4', gabunganBlock === 'ALL' && 'print-page-break')}>
+                  <KopHeader
+                    settings={settings}
+                    reportTitle="BLOK 2 — LAPORAN OPERASIONAL BALON RASON"
+                    bulanTahun={bulanTahun}
+                  />
+                  <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                    <table className="w-full border-collapse text-[11px] font-mono tabular-nums whitespace-nowrap">
+                      <thead className="bg-[#EAF4FF] text-[#12304A] font-sans">
+                        <tr className="border-b border-[#CBD5E1]">
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TGL</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">JAM</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">FREK</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">ΔT</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">ΔRH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">ΔH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">OPS s/d</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">NO TR</th>
+                          <th className="px-2 py-2 font-extrabold">KET</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                        {filteredRason.map((r) => (
+                          <tr key={r.id}>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{formatUtcDateNumeric(r.tanggal)}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold text-[#0057B8]">{r.jam_utc}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.frek?.toFixed(5) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.delta_t?.toFixed(2) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.delta_rh?.toFixed(1) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{r.delta_h?.toFixed(1) ?? '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{r.ops || '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{r.no_tr || '-'}</td>
+                            <td className="px-2 py-1.5 text-center font-sans">{r.keterangan || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  {activeSignatory && <SignatoryFooter pair={activeSignatory} />}
                 </div>
               )}
-            </>
+
+              {/* BLOK 3: PIBAL */}
+              {(gabunganBlock === 'ALL' || gabunganBlock === 'PIBAL') && (
+                <div className="space-y-4">
+                  <KopHeader
+                    settings={settings}
+                    reportTitle="BLOK 3 — LAPORAN OPERASIONAL PIBAL"
+                    bulanTahun={bulanTahun}
+                  />
+                  <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                    <table className="w-full border-collapse text-[11px] font-mono tabular-nums whitespace-nowrap">
+                      <thead className="bg-[#EAF4FF] text-[#12304A] font-sans">
+                        <tr className="border-b border-[#CBD5E1]">
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">TGL</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">JAM</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">B.MERAH</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">LAMPION</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">OPS s/d</th>
+                          <th className="border-r border-[#CBD5E1] px-2 py-2 font-extrabold">KET PENGAMATAN</th>
+                          <th className="px-2 py-2 font-extrabold">KET (CATATAN)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                        {filteredPibal.map((p) => (
+                          <tr key={p.id}>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{formatUtcDateNumeric(p.tanggal)}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold text-[#0057B8]">{p.jam_utc}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{p.b_merah}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center">{p.lampion}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-bold">{p.ops || '-'}</td>
+                            <td className="border-r border-[#E2E8F0] px-2 py-1.5 text-center font-sans font-semibold">{p.ket_kode || '-'}</td>
+                            <td className="px-2 py-1.5 text-left font-sans">{p.keterangan || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-[#EAF4FF]/80 border-t-2 border-[#0057B8]/30 font-extrabold text-[#12304A]">
+                        <tr>
+                          <td colSpan={2} className="border-r border-[#CBD5E1] px-2 py-2 text-center font-sans tracking-widest">
+                            J U M L A H
+                          </td>
+                          <td className="border-r border-[#CBD5E1] px-2 py-2 text-center">{pibalTotals.b_merah}</td>
+                          <td className="border-r border-[#CBD5E1] px-2 py-2 text-center">{pibalTotals.lampion}</td>
+                          <td colSpan={3} />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  {activeSignatory && <SignatoryFooter pair={activeSignatory} />}
+                </div>
+              )}
+            </div>
+          ) : (
+            // MODE DATA MINING
+            miningState.clustering && (
+              <div className="space-y-6">
+                <KopHeader
+                  settings={settings}
+                  reportTitle="LAPORAN DATA MINING K-MEANS RASON"
+                  bulanTahun={bulanTahun}
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F5FAFF] p-3">
+                    <p className="text-[#64748B]">Jumlah Cluster (K)</p>
+                    <p className="text-lg font-extrabold font-mono text-[#0057B8]">
+                      {miningState.clustering.k}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F5FAFF] p-3">
+                    <p className="text-[#64748B]">Silhouette Score</p>
+                    <p className="text-lg font-extrabold font-mono text-[#16A34A]">
+                      {miningState.clustering.silhouette_score}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F5FAFF] p-3">
+                    <p className="text-[#64748B]">Inertia (WCSS)</p>
+                    <p className="text-lg font-extrabold font-mono text-[#12304A]">
+                      {miningState.clustering.inertia_wcss}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F5FAFF] p-3">
+                    <p className="text-[#64748B]">Dijalankan Pada</p>
+                    <p className="text-xs font-mono font-bold text-[#12304A] mt-1">
+                      {formatUtcIsoToDisplay(miningState.clustering.dijalankan_pada)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-[#EAF4FF] text-[#12304A]">
+                      <tr className="border-b border-[#CBD5E1]">
+                        <th className="py-2.5 px-3 text-left font-bold">Cluster</th>
+                        <th className="py-2.5 px-3 text-left font-bold">Anggota</th>
+                        <th className="py-2.5 px-3 text-left font-bold">Persentase</th>
+                        <th className="py-2.5 px-3 text-left font-bold">Karakteristik</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0]">
+                      {miningState.clustering.profil_cluster.map((c) => (
+                        <tr key={c.cluster_id}>
+                          <td className="py-2.5 px-3 font-bold text-[#12304A]">
+                            {c.nama_cluster}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono">{c.jumlah_anggota}</td>
+                          <td className="py-2.5 px-3 font-mono">{c.persentase}%</td>
+                          <td className="py-2.5 px-3 text-[#475569]">{c.ringkasan}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-[#CBD5E1]">
+                  <table className="w-full border-collapse text-xs font-mono">
+                    <thead className="bg-[#F5FAFF] text-[#12304A]">
+                      <tr className="border-b border-[#CBD5E1]">
+                        <th className="py-2 px-3 text-left font-sans font-bold">TGL (UTC)</th>
+                        <th className="py-2 px-3 text-left font-sans font-bold">JAM</th>
+                        <th className="py-2 px-3 text-left font-sans font-bold">Press</th>
+                        <th className="py-2 px-3 text-left font-sans font-bold">BK</th>
+                        <th className="py-2 px-3 text-left font-sans font-bold">RH</th>
+                        <th className="py-2 px-3 text-left font-sans font-bold">Cluster</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0]">
+                      {miningState.clustering.anggota.slice(0, 30).map((a) => (
+                        <tr key={a.rason_id}>
+                          <td className="py-2 px-3 font-sans">{formatUtcDateIndo(a.tanggal, true)}</td>
+                          <td className="py-2 px-3">{formatJamUtcBadge(a.jam_utc)}</td>
+                          <td className="py-2 px-3">{a.pressure.toFixed(1)}</td>
+                          <td className="py-2 px-3">{a.temperature.toFixed(1)}</td>
+                          <td className="py-2 px-3">{a.rh}</td>
+                          <td className="py-2 px-3 font-sans font-bold text-[#0057B8]">
+                            Cluster {a.cluster_id + 1}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
           )}
         </CardContent>
       </Card>

@@ -15,6 +15,7 @@ import {
   PolarRadiusAxis,
   Radar,
   RadarChart,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -53,7 +54,6 @@ export function GrafikRenderer({
 
   return (
     <div className="space-y-4">
-      {/* Area Grafik */}
       <div className="w-full">
         {payload.kind === 'bar' && (
           <div className="h-[360px] w-full">
@@ -85,7 +85,8 @@ export function GrafikRenderer({
                     dataKey={s.key}
                     name={s.label}
                     fill={s.color}
-                    radius={[6, 6, 0, 0]}
+                    stackId={payload.stacked ? 'stack' : undefined}
+                    radius={payload.stacked ? [0, 0, 0, 0] : [6, 6, 0, 0]}
                   >
                     {payload.rows.some((r) => typeof r.color === 'string') &&
                       payload.rows.map((entry, idx) => (
@@ -110,7 +111,7 @@ export function GrafikRenderer({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
                 data={payload.rows}
-                margin={{ top: 10, right: 16, left: 0, bottom: 10 }}
+                margin={{ top: 14, right: 20, left: 4, bottom: 10 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis
@@ -128,6 +129,22 @@ export function GrafikRenderer({
                     fontSize: '12px',
                   }}
                 />
+                {payload.referenceLines?.map((ref) => (
+                  <ReferenceLine
+                    key={ref.label}
+                    y={ref.y}
+                    stroke={ref.color}
+                    strokeDasharray="5 4"
+                    strokeWidth={1.8}
+                    label={{
+                      value: ref.label,
+                      position: 'insideTopRight',
+                      fill: ref.color,
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  />
+                ))}
                 {visibleSeries.map((s) => (
                   <Line
                     key={s.key}
@@ -136,7 +153,7 @@ export function GrafikRenderer({
                     name={s.label}
                     stroke={s.color}
                     strokeWidth={2.5}
-                    dot={{ r: 3 }}
+                    dot={{ r: 2.5 }}
                     activeDot={{ r: 5 }}
                   />
                 ))}
@@ -350,7 +367,6 @@ export function GrafikRenderer({
                     >
                       Min {item.min} · Med {item.median} · Max {item.max}
                     </text>
-                    {/* Whisker */}
                     <line
                       x1={xMin}
                       y1={y + 6}
@@ -375,7 +391,6 @@ export function GrafikRenderer({
                       stroke="#64748B"
                       strokeWidth="2"
                     />
-                    {/* Kotak Q1 - Q3 */}
                     <rect
                       x={xQ1}
                       y={y - 7}
@@ -386,7 +401,6 @@ export function GrafikRenderer({
                       stroke="#0057B8"
                       strokeWidth="2"
                     />
-                    {/* Garis Median */}
                     <line
                       x1={xMed}
                       y1={y - 9}
@@ -395,7 +409,6 @@ export function GrafikRenderer({
                       stroke="#12304A"
                       strokeWidth="2.5"
                     />
-                    {/* Titik Mean */}
                     <circle
                       cx={xMean}
                       cy={y + 6}
@@ -417,7 +430,6 @@ export function GrafikRenderer({
                   </g>
                 );
               })}
-              {/* Legenda internal SVG */}
               <g transform="translate(185, 314)">
                 <rect x="0" y="-10" width="16" height="10" rx="2" fill="rgba(0,87,184,0.18)" stroke="#0057B8" strokeWidth="1.5" />
                 <text x="22" y="-1" fontSize="11" fill="#64748B">Kotak IQR (Q1–Q3)</text>
@@ -509,7 +521,6 @@ export function GrafikRenderer({
           )}
       </div>
 
-      {/* Legenda Interaktif (Klik untuk menyembunyikan/menampilkan seri) */}
       {payload.series.length > 0 &&
         payload.kind !== 'boxplot' &&
         payload.kind !== 'heatmap' && (
